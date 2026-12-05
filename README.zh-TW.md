@@ -292,10 +292,10 @@ marshmallow-ai-pet/
 
 ## 測試與驗證
 
-所有測試皆使用 PydanticAI `TestModel` / `FunctionModel` 與 Qt `offscreen` 模式執行，**不消耗真實 API 額度**，並包含 AST 跨層隔離檢查與金鑰衛生檢查：
+所有測試皆使用 PydanticAI `TestModel` / `FunctionModel` 與 Qt `offscreen` 模式執行，**不消耗真實 API 額度**，並包含 AST 跨層隔離檢查與金鑰衛生檢查。完整自動化驗證指令與 Windows 實機人工驗收勾選單詳見 [QA_CHECKLIST.md](docs/QA_CHECKLIST.md)。
 
 ```powershell
-# 執行完整測試套件（共 94 項測試）
+# 執行完整測試套件（共 111 項測試）
 $env:QT_QPA_PLATFORM='offscreen'
 .\.venv\Scripts\python.exe -m pytest -v
 
@@ -308,16 +308,18 @@ $env:QT_QPA_PLATFORM='offscreen'
 
 ## 相關文件與開發路線圖
 
-- **工程規格與契約**：
+- **工程規格、契約與驗收標準**：
   - [FUNCTIONAL_REQUIREMENTS.md](docs/FUNCTIONAL_REQUIREMENTS.md)（功能需求規格）
   - [SDD.md](docs/SDD.md)（系統設計文件）
   - [V015_CONTRACTS.md](docs/V015_CONTRACTS.md)（v0.1.5 跨模組介面契約）
   - [V02_CONTRACTS.md](docs/V02_CONTRACTS.md)（v0.2 跨模組介面契約）
+  - [V03_CONTRACTS.md](docs/V03_CONTRACTS.md)（v0.3 跨模組介面契約）
+  - [QA_CHECKLIST.md](docs/QA_CHECKLIST.md)（自動化指令＋實機人工驗收勾選單）
 - **版本紀錄**：[CHANGELOG.md](CHANGELOG.md)
 
-### 後續規劃方向（v0.3+）
-- **外觀與陪伴差異化**：性格里程碑與外觀皮膚切換、螢幕框選截圖問答、拖放檔案解讀、每日陪伴統計與連續天數（Streak）
-- **長期生態（v1.0）**：MCP Client 外部工具整合、語音互動（ASR/TTS）與單檔打包安裝程式
+### 後續規劃方向（v0.4+ / v1.0）
+- **安裝發行體驗**：Windows 單檔打包（`.exe` / 安裝精靈）與自動更新提示
+- **長期生態（v1.0）**：MCP Client 外部工具整合（行事曆、信箱、Notion）與語音互動（ASR/TTS）
 
 ---
 

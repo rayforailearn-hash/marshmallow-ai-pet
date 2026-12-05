@@ -294,10 +294,10 @@ marshmallow-ai-pet/
 
 ## Testing & Verification
 
-All tests run offline using PydanticAI `TestModel` / `FunctionModel` mocks and Qt `offscreen` mode (**zero live API cost**), including AST layer-isolation checks and secret-hygiene scans:
+All tests run offline using PydanticAI `TestModel` / `FunctionModel` mocks and Qt `offscreen` mode (**zero live API cost**), including AST layer-isolation checks and secret-hygiene scans. See [QA_CHECKLIST.md](docs/QA_CHECKLIST.md) for the complete automated commands and Windows manual UAT checklist.
 
 ```powershell
-# Run full test suite (94 tests)
+# Run full test suite (111 tests)
 $env:QT_QPA_PLATFORM='offscreen'
 .\.venv\Scripts\python.exe -m pytest -v
 
@@ -310,19 +310,19 @@ $env:QT_QPA_PLATFORM='offscreen'
 
 ## Documentation & Roadmap
 
-- **Specifications & Contracts** (Traditional Chinese):
+- **Specifications, Contracts & QA** (Traditional Chinese):
   - [FUNCTIONAL_REQUIREMENTS.md](docs/FUNCTIONAL_REQUIREMENTS.md)
   - [SDD.md](docs/SDD.md)
   - [V015_CONTRACTS.md](docs/V015_CONTRACTS.md)
   - [V02_CONTRACTS.md](docs/V02_CONTRACTS.md)
+  - [V03_CONTRACTS.md](docs/V03_CONTRACTS.md)
+  - [QA_CHECKLIST.md](docs/QA_CHECKLIST.md) (Automated + Windows Manual UAT Checklist)
 - **Release History**: [CHANGELOG.md](CHANGELOG.md)
 
-### Upcoming Ideas (`v0.3+`)
-- Trait milestones, accessories & unlockable skin switcher
-- Multimodal screen-region screenshot Q&A
-- Drag-and-drop file analysis onto Marshmallow
-- Daily companion summary & focus streaks
-- MCP Client tool ecosystem & standalone installer packaging
+### Upcoming Ideas (`v0.4+ / v1.0`)
+- Standalone Windows installer / portable `.exe` packaging
+- Voice interaction (push-to-talk ASR + cute TTS)
+- MCP Client external tool ecosystem (Calendar, Email, Notion)
 
 ---
 
