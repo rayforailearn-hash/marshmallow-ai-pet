@@ -35,6 +35,7 @@ class PetSettings(BaseModel):
     enable_roaming: bool = True
     quiet_hours: list[str] = Field(default_factory=lambda: ["00:30", "07:30"])
     language: LanguageCode = "zh_TW"
+    auto_start: bool = False
 
     @field_validator("quiet_hours")
     @classmethod

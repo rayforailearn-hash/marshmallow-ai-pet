@@ -791,3 +791,90 @@ async def test_status_panel_bilingual_language_toggle_and_persistence(
     finally:
         shutdown_components(comp2, stop_loop=False)
         qapp.processEvents()
+
+
+# ---------------------------------------------------------------------------
+# 10. Windows StartupManager & SettingsDialog auto_start integration
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_windows_startup_manager_and_settings_toggle(
+    qapp: QApplication,
+    tmp_path: Path,
+) -> None:
+    from ai_pet.core.startup_manager import StartupManager, build_startup_command
+
+    # Command builder prefers pythonw.exe when available and safely quotes workdir/config
+    fake_venv = tmp_path / "venv"
+    fake_venv.mkdir()
+    fake_py = fake_venv / "python.exe"
+    fake_pyw = fake_venv / "pythonw.exe"
+    fake_py.write_text("", encoding="utf-8")
+    fake_pyw.write_text("", encoding="utf-8")
+
+    cmd = build_startup_command(
+        python_executable=fake_py,
+        workdir=tmp_path,
+        config_path=tmp_path / "config.yaml",
+        frozen=False,
+    )
+    assert "pythonw.exe" in cmd
+    assert "-m ai_pet.main" in cmd
+    assert "--workdir" in cmd
+    assert "--config" in cmd
+
+    frozen_cmd = build_startup_command(
+        python_executable=tmp_path / "Marshmallow.exe",
+        workdir=tmp_path,
+        frozen=True,
+    )
+    assert "Marshmallow.exe" in frozen_cmd
+    assert "-m ai_pet.main" not in frozen_cmd
+
+    # Injectable in-memory registry store (never touches real HKCU)
+    reg_store: dict[str, str] = {}
+    sm = StartupManager(
+        workdir=tmp_path,
+        config_path=tmp_path / "config.yaml",
+        python_executable=fake_py,
+        read_fn=lambda name: reg_store.get(name),
+        write_fn=lambda name, val: (reg_store.__setitem__(name, val), True)[1],
+        delete_fn=lambda name: (reg_store.pop(name, None), True)[1],
+    )
+    assert sm.is_enabled() is False
+    assert sm.set_enabled(True) is True
+    assert sm.is_enabled() is True
+    assert sm.set_enabled(False) is True
+    assert sm.is_enabled() is False
+
+    # SettingsDialog auto_start toggle triggers StartupManager via SETTINGS_SAVED
+    cfg_file = tmp_path / "config.yaml"
+    save_config(AppConfig(), cfg_file)
+    loop = asyncio.get_running_loop()
+    comp = create_app_components(
+        config=load_config(cfg_file, env_path=None),
+        app=qapp,
+        loop=loop,
+        start_tick=False,
+        start_scheduler=False,
+        db_path=":memory:",
+        model=TestModel(call_tools=[], custom_output_args={"reply": "Hi", "emotion": "happy"}),
+        config_path=cfg_file,
+        startup_manager=sm,
+    )
+    try:
+        comp.settings_dialog.auto_start_check.setChecked(True)
+        assert comp.settings_dialog.save_settings() is True
+        await asyncio.sleep(0.05)
+        assert sm.is_enabled() is True
+        assert comp.config.pet.auto_start is True
+
+        comp.settings_dialog.auto_start_check.setChecked(False)
+        assert comp.settings_dialog.save_settings() is True
+        await asyncio.sleep(0.05)
+        assert sm.is_enabled() is False
+        assert comp.config.pet.auto_start is False
+    finally:
+        shutdown_components(comp, stop_loop=False)
+        qapp.processEvents()

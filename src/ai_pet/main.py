@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 import logging
 from logging.handlers import RotatingFileHandler
 import math
+import os
 from pathlib import Path
 import sys
 import time
@@ -36,6 +37,7 @@ from ai_pet.core.fsm import BehaviorFSM
 from ai_pet.core.note_service import NoteService
 from ai_pet.core.nurturing import NurturingEngine
 from ai_pet.core.scheduler import Scheduler
+from ai_pet.core.startup_manager import StartupManager
 from ai_pet.storage.database import Database
 from ai_pet.storage.repositories import (
     ActivityLogRepository,
@@ -98,6 +100,7 @@ class AppComponents:
     settings_dialog: SettingsDialog
     fullscreen_monitor: FullscreenMonitor
     hotkey_manager: HotkeyManager
+    startup_manager: StartupManager
     config_path: Path | None = None
     _unsubscribers: list[Callable[[], None]] = field(default_factory=list)
     tick_task: asyncio.Task[None] | None = None
@@ -313,6 +316,7 @@ def create_app_components(
     fullscreen_detector: Callable[[], bool] | None = None,
     hotkey_register_fn: Callable[[int, int, int], bool] | None = None,
     hotkey_unregister_fn: Callable[[int], bool] | None = None,
+    startup_manager: StartupManager | None = None,
 ) -> AppComponents:
     """Instantiate and wire Storage, Core engines, Tools, AI Orchestrator, and Qt UI."""
     resolved_config = config if config is not None else load_config(config_path or "config.yaml")
@@ -461,6 +465,11 @@ def create_app_components(
         register_fn=hotkey_register_fn,
         unregister_fn=hotkey_unregister_fn,
     )
+    resolved_startup_manager = (
+        startup_manager
+        if startup_manager is not None
+        else StartupManager(config_path=resolved_config_path)
+    )
 
     # Apply restored persisted preferences across core, sound, tray, and UI synchronously
     sound_manager.set_muted(initial_muted)
@@ -509,6 +518,7 @@ def create_app_components(
         settings_dialog=settings_dialog,
         fullscreen_monitor=fullscreen_monitor,
         hotkey_manager=hotkey_manager,
+        startup_manager=resolved_startup_manager,
         config_path=resolved_config_path,
         _unsubscribers=unsubscribers,
         dnd_enabled=initial_dnd,
@@ -629,6 +639,7 @@ def create_app_components(
         if not isinstance(new_cfg, AppConfig):
             return
 
+        prev_auto_start = bool(getattr(components.config.pet, "auto_start", False))
         components.config = new_cfg
         active_config_box[0] = new_cfg
 
@@ -637,6 +648,9 @@ def create_app_components(
                 save_config(new_cfg, components.config_path)
             except Exception:
                 logger.exception("Failed to save config.yaml to %s", components.config_path)
+
+        if bool(new_cfg.pet.auto_start) != prev_auto_start:
+            components.startup_manager.set_enabled(bool(new_cfg.pet.auto_start))
 
         # Live-apply settings across all subsystems
         nurturing.sync_profile_identity(new_cfg.pet.name, new_cfg.pet.species)
@@ -835,6 +849,12 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=None,
         help="Optional path to rotating log file (defaults to data/ai_pet.log when not in smoke-test).",
     )
+    parser.add_argument(
+        "--workdir",
+        type=str,
+        default=None,
+        help="Optional working directory (used by Windows login auto-start).",
+    )
     args, _unknown = parser.parse_known_args(argv)
     return args
 
@@ -887,6 +907,10 @@ def configure_logging(
 def main(argv: list[str] | None = None) -> int:
     """Application entry point wiring Qt + qasync event loop and graceful shutdown."""
     args = _parse_args(argv)
+    if args.workdir:
+        workdir_path = Path(args.workdir).expanduser()
+        if workdir_path.is_dir():
+            os.chdir(workdir_path)
     auto_exit_s: float | None = args.auto_exit
     db_path: str | Path | None = args.db
     if args.smoke_test:

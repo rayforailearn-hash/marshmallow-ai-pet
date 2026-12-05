@@ -67,6 +67,8 @@ _SETTINGS_I18N: dict[str, dict[str, str]] = {
         "chk_always_on_top": "永遠顯示於最上層（Always on Top）",
         "lbl_roaming": "自主漫步",
         "chk_roaming": "允許閒置時自動在桌面漫步",
+        "lbl_auto_start": "開機自動啟動",
+        "chk_auto_start": "Windows 登入時自動啟動棉花糖",
         "lbl_quiet_hours": "夜間安靜時段",
         "quiet_to": "至",
         # LLM tab
@@ -142,6 +144,8 @@ _SETTINGS_I18N: dict[str, dict[str, str]] = {
         "chk_always_on_top": "Keep pet window above all normal windows",
         "lbl_roaming": "Auto Roaming",
         "chk_roaming": "Allow pet to stroll across desktop while idle",
+        "lbl_auto_start": "Launch at Startup",
+        "chk_auto_start": "Start Marshmallow automatically when Windows signs in",
         "lbl_quiet_hours": "Quiet Hours",
         "quiet_to": "to",
         # LLM tab
@@ -437,6 +441,8 @@ class SettingsDialog(QWidget):
         self._always_on_top_check.setText(self._t("chk_always_on_top"))
         self._lbl_roaming.setText(self._t("lbl_roaming"))
         self._roaming_check.setText(self._t("chk_roaming"))
+        self._lbl_auto_start.setText(self._t("lbl_auto_start"))
+        self._auto_start_check.setText(self._t("chk_auto_start"))
         self._lbl_quiet_hours.setText(self._t("lbl_quiet_hours"))
         self._quiet_to_label.setText(self._t("quiet_to"))
 
@@ -530,6 +536,10 @@ class SettingsDialog(QWidget):
         self._lbl_roaming = QLabel("", tab)
         self._roaming_check = QCheckBox("", tab)
         form.addRow(self._lbl_roaming, self._roaming_check)
+
+        self._lbl_auto_start = QLabel("", tab)
+        self._auto_start_check = QCheckBox("", tab)
+        form.addRow(self._lbl_auto_start, self._auto_start_check)
 
         self._lbl_quiet_hours = QLabel("", tab)
         quiet_row = QHBoxLayout()
@@ -727,6 +737,10 @@ class SettingsDialog(QWidget):
         return self._language_combo
 
     @property
+    def auto_start_check(self) -> QCheckBox:
+        return self._auto_start_check
+
+    @property
     def provider_combo(self) -> QComboBox:
         return self._provider_combo
 
@@ -772,6 +786,7 @@ class SettingsDialog(QWidget):
         self._scale_spin.setValue(float(config.pet.scale))
         self._always_on_top_check.setChecked(bool(config.pet.always_on_top))
         self._roaming_check.setChecked(bool(config.pet.enable_roaming))
+        self._auto_start_check.setChecked(bool(getattr(config.pet, "auto_start", False)))
         self._quiet_start_input.setText(config.pet.quiet_hours[0])
         self._quiet_end_input.setText(config.pet.quiet_hours[1])
 
@@ -882,6 +897,7 @@ class SettingsDialog(QWidget):
                 "scale": round(float(self._scale_spin.value()), 2),
                 "always_on_top": bool(self._always_on_top_check.isChecked()),
                 "enable_roaming": bool(self._roaming_check.isChecked()),
+                "auto_start": bool(self._auto_start_check.isChecked()),
                 "quiet_hours": [
                     self._quiet_start_input.text().strip(),
                     self._quiet_end_input.text().strip(),

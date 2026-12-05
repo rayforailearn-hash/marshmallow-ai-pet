@@ -7,10 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-05
+
 ### Added
 - **Pomodoro Study-at-Desk Animation (`studying`)**: Added 4-frame transparent sprite animation (`assets/sprites/studying/frame_01..04.png`) showing Marshmallow wearing round scholarly glasses sitting at a cozy wooden desk reading and turning pages of an open book, backed by a dedicated `PetState.STUDYING` FSM baseline (priority 25) that persists throughout active Pomodoro sessions and resumes seamlessly after petting, feeding, dragging, or quick chat interruptions.
 - **Full-App Bilingual Support (`zh_TW` / `en`)**: Added live Chinese/English switching from `StatusPanel` (`🌐 EN` / `🌐 中文`) or `SettingsDialog` that simultaneously updates `StatusPanel`, `SettingsDialog` (all 4 tabs), `ChatBubble`, `PetWindow` right-click menu, `MarshmallowTray`, built-in nurturing/Pomodoro replies, and AI system prompt language, persisted in SQLite via `EventName.SET_LANGUAGE` / `EventName.LANGUAGE_CHANGED`.
-- Default English [README.md](README.md) with a top language switcher linking to Traditional Chinese [README.zh-TW.md](README.zh-TW.md).
+- **Windows Login Auto-Start (`StartupManager`)**: Added a `Launch at Startup` toggle in `SettingsDialog` (`pet.auto_start`) backed by `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` using `pythonw.exe` (no console flash) and `--workdir` path resolution.
+- **Bilingual Documentation**: Made English [README.md](README.md) the default with a top language switcher linking to Traditional Chinese [README.zh-TW.md](README.zh-TW.md).
 
 ### Changed
 - Translated `CHANGELOG.md` into English for international open-source readability.

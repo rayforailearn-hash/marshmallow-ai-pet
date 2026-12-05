@@ -5,6 +5,8 @@ pet:
   always_on_top: true
   enable_roaming: true
   quiet_hours: ["00:30", "07:30"]
+  language: "zh_TW"               # zh_TW | en
+  auto_start: false               # 是否於 Windows 開機登入時自動啟動
 
 llm:
   provider: "deepseek"            # gemini | deepseek | openai | alibaba | ollama | openai_compatible
