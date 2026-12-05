@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Default English [README.md](README.md) with language switcher to Traditional Chinese [README.zh-TW.md](README.zh-TW.md).
+
 ## [0.2.0] - 2026-12-05
 
 ### Added
