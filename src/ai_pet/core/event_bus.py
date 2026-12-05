@@ -73,7 +73,7 @@ class EventName(StrEnum):
     SET_VOLUME = "set_volume"
     VOLUME_CHANGED = "volume_changed"
 
-    # v0.2 Fullscreen Auto-DND, Memory Management & Graphical Settings
+    # v0.2 Fullscreen Auto-DND, Memory Management, Language & Graphical Settings
     FULLSCREEN_CHANGED = "fullscreen_changed"
     REQUEST_MEMORIES = "request_memories"
     MEMORIES_LOADED = "memories_loaded"
@@ -81,6 +81,8 @@ class EventName(StrEnum):
     UPDATE_MEMORY = "update_memory"
     DELETE_MEMORY = "delete_memory"
     SETTINGS_SAVED = "settings_saved"
+    SET_LANGUAGE = "set_language"
+    LANGUAGE_CHANGED = "language_changed"
 
 
 @dataclass(frozen=True, slots=True)
@@ -368,6 +370,13 @@ class SettingsSavedPayload:
     restart_required_fields: tuple[str, ...] = ()
 
 
+@dataclass(frozen=True, slots=True)
+class LanguageChangedPayload:
+    """Payload carrying UI language preference (`'zh_TW'` or `'en'`)."""
+
+    language: str
+
+
 def _normalize_event_name(event_name: EventName | str) -> str:
     if isinstance(event_name, EventName):
         return event_name.value
@@ -524,6 +533,7 @@ __all__ = [
     "EventName",
     "FeedPetPayload",
     "FullscreenChangedPayload",
+    "LanguageChangedPayload",
     "LevelUpPayload",
     "MemoriesLoadedPayload",
     "MemoryItemView",

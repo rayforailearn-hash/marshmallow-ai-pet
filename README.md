@@ -15,7 +15,7 @@ A Windows desktop AI companion that blends a **practical local desktop assistant
 
 Meet **Marshmallow (棉花糖)**—a fluffy white storybook-style Pomeranian wearing a pastel sky-blue bow. She peacefully roams, naps, and keeps you company on your desktop; whenever you need a hand, she translates or summarizes your clipboard, records and previews Markdown quick notes, manages todos and Pomodoro focus sessions, checks system resources, launches whitelisted apps or URLs, and levels up with unique personality traits as you work together.
 
-> **Current Version**: `v0.2.0` (see [CHANGELOG.md](CHANGELOG.md); 94 automated tests passing)
+> **Current Version**: `v0.2.0` (see [CHANGELOG.md](CHANGELOG.md); 96 automated tests passing)
 
 ---
 
@@ -38,8 +38,8 @@ Meet **Marshmallow (棉花糖)**—a fluffy white storybook-style Pomeranian wea
 
 ### 1. Cozy Desktop Pet & Multi-Layered Feedback
 - **Frameless, Transparent, Always-on-Top Window**: Powered by PySide6 (Qt6) + `qasync` with pixel-accurate alpha hit-testing (transparent areas never block underlying apps), multi-monitor boundary clamping, and Windows system tray integration.
-- **9-State, 29-Frame Transparent Sprite Animations** (`128×128` RGBA PNGs in `assets/sprites/manifest.json`):
-  `idle`, `walk`, `happy`, `thinking`, `working` (Pomodoro focus), `sleeping`, `tired`, `alert`, and `eating` (munching cookies).
+- **10-State, 33-Frame Transparent Sprite Animations** (`128×128` RGBA PNGs in `assets/sprites/manifest.json`):
+  `idle`, `walk`, `happy`, `thinking`, `working`, `studying` (wearing round glasses sitting at a study desk reading a book throughout Pomodoro sessions), `sleeping`, `tired`, `alert`, and `eating` (munching cookies).
 - **In-Canvas Micro-Animations & Click-Through Particles**: Structured AI `action` hints and feeding interactions drive `nod`, `bounce`, `cheer`, `yawn`, `sweat`, and `eat` micro-animations paired with a click-through `ParticleOverlay` (hearts, sparkles, golden cookie crumbs, sweat drops, and `Zzz`) without jittering the chat bubble.
 - **6 Lightweight CC0 Sound Effects** (`assets/sounds/manifest.json`, ~353 KB total):
   - `pet`, `feed`, `pomodoro_start`, `pomodoro_done`, `reminder`, and `level_up`.
@@ -60,7 +60,7 @@ Meet **Marshmallow (棉花糖)**—a fluffy white storybook-style Pomeranian wea
 - **Offline & Error Graceful Degradation**: Missing API keys, offline state, or HTTP 401/403/404/429 errors never crash the app—clear diagnostics are displayed, and the **System Status** quick action falls back to direct local offline execution.
 
 ### 3. Companion Panel, Graphical Settings & Windows Productivity Integration
-- **3-Tab Companion Status Panel** (pastel sky-blue & warm cream Marshmallow theme + top mute/volume bar):
+- **3-Tab Companion Status Panel** (pastel sky-blue & warm cream Marshmallow theme + top mute/volume bar + one-click **Chinese / English (`🌐 EN` / `🌐 中文`)** language switcher persisted in SQLite):
   - **Status & Todos**: Level, XP bar, Energy / Mood / Affinity, personality traits (`Coder` / `Scholar` / `Organizer`), live `MM:SS` Pomodoro countdown banner, `15 / 25 / 45` min presets + custom duration spinbox, and todo checklist with delete support.
   - **Quick Notes**: Async read-only viewer for `data/quick_notes.md` with one-click refresh.
   - **Long-Term Memories**: Search, add, edit category/importance, and delete stored personal preferences.

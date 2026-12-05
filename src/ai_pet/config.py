@@ -20,6 +20,8 @@ ProviderType = Literal[
     "openai_compatible",
 ]
 
+LanguageCode = Literal["zh_TW", "en"]
+
 _TIME_HHMM_RE = re.compile(r"^(?:[01]\d|2[0-3]):[0-5]\d\Z")
 
 
@@ -32,6 +34,7 @@ class PetSettings(BaseModel):
     always_on_top: bool = True
     enable_roaming: bool = True
     quiet_hours: list[str] = Field(default_factory=lambda: ["00:30", "07:30"])
+    language: LanguageCode = "zh_TW"
 
     @field_validator("quiet_hours")
     @classmethod
@@ -207,6 +210,7 @@ __all__ = [
     "AppConfig",
     "AssistantSettings",
     "LLMSettings",
+    "LanguageCode",
     "PetConfig",
     "PetSettings",
     "ProviderType",

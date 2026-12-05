@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Pomodoro Study-at-Desk Animation (`studying`)**: Added 4-frame transparent sprite animation (`assets/sprites/studying/frame_01..04.png`) showing Marshmallow wearing round scholarly glasses sitting at a cozy wooden desk reading and turning pages of an open book, backed by a dedicated `PetState.STUDYING` FSM baseline (priority 25) that persists throughout active Pomodoro sessions and resumes seamlessly after petting, feeding, dragging, or quick chat interruptions.
+- **Bilingual Companion Status Panel (`zh_TW` / `en`)**: Added a one-click `🌐 EN` / `🌐 中文` language switcher button in `StatusPanel` translating all tabs, labels, buttons, countdown banners, todo tags, and memory categories live, with SQLite persistence via `EventName.SET_LANGUAGE` / `EventName.LANGUAGE_CHANGED`.
 - Default English [README.md](README.md) with a top language switcher linking to Traditional Chinese [README.zh-TW.md](README.zh-TW.md).
 
 ### Changed

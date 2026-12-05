@@ -24,13 +24,21 @@ from ai_pet.core.event_bus import (
     DndChangedPayload,
     EventBus,
     EventName,
+    FeedPetPayload,
     FullscreenChangedPayload,
+    LanguageChangedPayload,
     MemoriesLoadedPayload,
+    MemoryItemView,
+    PetPettedPayload,
+    PomodoroPayload,
     RequestMemoriesPayload,
     ShowReplyPayload,
+    TodoItemView,
+    TodosUpdatedPayload,
     TogglePayload,
     UpdateMemoryPayload,
 )
+from ai_pet.core.fsm import BehaviorFSM, PetState
 from ai_pet.core.nurturing import NurturingEngine
 from ai_pet.core.scheduler import Scheduler
 from ai_pet.main import configure_logging, create_app_components, shutdown_components
@@ -47,6 +55,7 @@ from ai_pet.tools.launcher_tool import LaunchAppTool
 from ai_pet.ui.fullscreen_monitor import FullscreenMonitor
 from ai_pet.ui.hotkey_manager import HotkeyManager, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, parse_hotkey
 from ai_pet.ui.settings_dialog import SettingsDialog
+from ai_pet.ui.sprite_renderer import SpriteRenderer
 from ai_pet.ui.status_panel import StatusPanel
 
 
@@ -540,4 +549,197 @@ async def test_settings_dialog_save_config_secret_safety_and_live_integration(
         assert tool_res["aliases"] == ["py"]
     finally:
         shutdown_components(components, stop_loop=False)
+        qapp.processEvents()
+
+
+# ---------------------------------------------------------------------------
+# 8. Pomodoro studying sprite animation & full-duration STUDYING FSM behavior
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_pomodoro_studying_sprites_fsm_and_renderer(
+    qapp: QApplication,
+    repo_root: Path,
+    tmp_path: Path,
+) -> None:
+    import json
+    from PIL import Image
+
+    del qapp
+    sprites_dir = repo_root / "assets" / "sprites"
+    manifest = json.loads((sprites_dir / "manifest.json").read_text(encoding="utf-8"))
+    assert "studying" in manifest["states"]
+    study_entry = manifest["states"]["studying"]
+    assert study_entry["loop"] is True
+    assert 4 <= study_entry["fps"] <= 6
+    assert len(study_entry["frames"]) == 4
+
+    for rel_path in study_entry["frames"]:
+        png_path = sprites_dir / rel_path
+        assert png_path.is_file(), f"Missing studying sprite frame: {png_path}"
+        with Image.open(png_path) as img:
+            assert img.size == (128, 128)
+            assert img.mode == "RGBA"
+            assert img.getchannel("A").getpixel((0, 0)) == 0
+
+    renderer = SpriteRenderer(sprites_dir=sprites_dir, scale=1.0)
+    assert "studying" in renderer.available_states
+    assert renderer.is_using_fallback("studying") is False
+    renderer.set_state(PetState.STUDYING.value)
+    assert renderer.current_state == "studying"
+    assert not renderer.current_pixmap().isNull()
+
+    # Fallback renderer also draws studying cleanly when sprites dir is missing
+    fallback = SpriteRenderer(sprites_dir=tmp_path / "no_sprites", scale=1.0)
+    fallback.set_state("studying")
+    assert fallback.current_state == "studying"
+    assert not fallback.current_pixmap().isNull()
+
+    # FSM Pomodoro STUDYING lifecycle
+    bus = EventBus()
+    fsm = BehaviorFSM(bus, enable_roaming=True, quiet_hours=("00:30", "07:30"), roam_interval_s=5.0)
+    unsubs = fsm.register_handlers()
+    daytime = datetime(2026, 12, 5, 14, 0, 0)
+    try:
+        # Starting Pomodoro puts Marshmallow into STUDYING indefinitely (no roaming)
+        await bus.publish(
+            EventName.POMODORO_STARTED,
+            PomodoroPayload(todo_id=1, title="讀書專注", duration_minutes=25),
+        )
+        assert fsm.studying_active is True
+        assert fsm.state == PetState.STUDYING
+
+        await fsm.tick(20.0, now=daytime)
+        assert fsm.state == PetState.STUDYING
+
+        # Petting interrupts temporarily with HAPPY, then returns to STUDYING on expiry
+        await bus.publish(EventName.PET_PETTED, PetPettedPayload(intensity=1.0))
+        assert fsm.state == PetState.HAPPY
+        await fsm.tick(4.0, now=daytime)
+        assert fsm.state == PetState.STUDYING
+
+        # Feeding interrupts with EATING, then returns to STUDYING on expiry
+        await bus.publish(EventName.FEED_PET, FeedPetPayload(snack="cookie"))
+        assert fsm.state == PetState.EATING
+        await fsm.tick(4.0, now=daytime)
+        assert fsm.state == PetState.STUDYING
+
+        # Dragging interrupts with DRAGGING, then returns to STUDYING on release
+        await bus.publish(EventName.DRAG_STARTED, None)
+        assert fsm.state == PetState.DRAGGING
+        await bus.publish(EventName.DRAG_ENDED, None)
+        assert fsm.state == PetState.STUDYING
+
+        # Completing Pomodoro exits STUDYING back to IDLE
+        await bus.publish(
+            EventName.POMODORO_COMPLETED,
+            PomodoroPayload(todo_id=1, title="讀書專注", duration_minutes=25),
+        )
+        assert fsm.studying_active is False
+        assert fsm.state == PetState.IDLE
+
+        # Startup/cancel sync via TODOS_UPDATED activates & deactivates STUDYING
+        await bus.publish(
+            EventName.TODOS_UPDATED,
+            TodosUpdatedPayload(
+                items=(TodoItemView(id=2, title="復原番茄鐘", kind="pomodoro", status="pending"),)
+            ),
+        )
+        assert fsm.studying_active is True
+        assert fsm.state == PetState.STUDYING
+
+        await bus.publish(EventName.TODOS_UPDATED, TodosUpdatedPayload(items=()))
+        assert fsm.studying_active is False
+        assert fsm.state == PetState.IDLE
+    finally:
+        for u in unsubs:
+            u()
+
+
+# ---------------------------------------------------------------------------
+# 9. StatusPanel bilingual zh_TW / en toggle & SQLite persistence
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_status_panel_bilingual_language_toggle_and_persistence(
+    qapp: QApplication,
+    tmp_path: Path,
+) -> None:
+    db_file = tmp_path / "lang_persist.db"
+    loop = asyncio.get_running_loop()
+
+    # Session 1: default zh_TW -> click language button -> switches to English & persists in SQLite
+    comp1 = create_app_components(
+        config=AppConfig(),
+        app=qapp,
+        loop=loop,
+        start_tick=False,
+        start_scheduler=False,
+        db_path=db_file,
+        model=TestModel(call_tools=[], custom_output_args={"reply": "Hi", "emotion": "happy"}),
+    )
+    try:
+        panel = comp1.status_panel
+        assert panel.language == "zh_TW"
+        assert panel.tab_widget.tabText(0) == "狀態與待辦"
+        assert panel.pet_button.text() == "摸頭"
+
+        panel.refresh_todos(
+            TodosUpdatedPayload(
+                items=(TodoItemView(id=1, title="Read docs", kind="todo", status="done"),)
+            )
+        )
+        panel.refresh_memories(
+            MemoriesLoadedPayload(
+                items=(MemoryItemView(id=1, category="preference", content="Likes tea", importance=3),)
+            )
+        )
+
+        # Click toggle -> switch to English
+        panel.language_button.click()
+        await asyncio.sleep(0.05)
+
+        assert panel.language == "en"
+        assert comp1.ui_language == "en"
+        assert panel.tab_widget.tabText(0) == "Status & Todos"
+        assert panel.tab_widget.tabText(1) == "Quick Notes"
+        assert panel.tab_widget.tabText(2) == "Memories"
+        assert panel.pet_button.text() == "Pet"
+        assert panel.feed_button.text() == "Feed Cookie"
+        assert panel.add_memory_button.text() == "Add Memory"
+        assert "[Todo]" in panel.todo_list.item(0).text()
+        assert "[Done]" in panel.todo_list.item(0).text()
+        assert "[Preference ★★★]" in panel.memory_list.item(0).text()
+        assert panel.language_button.text() == "🌐 中文"
+    finally:
+        shutdown_components(comp1, stop_loop=False)
+        qapp.processEvents()
+
+    # Session 2: reopen same SQLite DB -> English preference restored automatically!
+    comp2 = create_app_components(
+        config=AppConfig(),
+        app=qapp,
+        loop=loop,
+        start_tick=False,
+        start_scheduler=False,
+        db_path=db_file,
+        model=TestModel(call_tools=[], custom_output_args={"reply": "Hi", "emotion": "happy"}),
+    )
+    try:
+        assert comp2.ui_language == "en"
+        assert comp2.status_panel.language == "en"
+        assert comp2.status_panel.tab_widget.tabText(0) == "Status & Todos"
+
+        # Switch back to zh_TW via EventBus
+        await comp2.event_bus.publish(
+            EventName.SET_LANGUAGE,
+            LanguageChangedPayload(language="zh_TW"),
+        )
+        assert comp2.ui_language == "zh_TW"
+        assert comp2.status_panel.language == "zh_TW"
+        assert comp2.status_panel.tab_widget.tabText(0) == "狀態與待辦"
+    finally:
+        shutdown_components(comp2, stop_loop=False)
         qapp.processEvents()

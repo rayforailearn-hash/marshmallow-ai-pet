@@ -127,6 +127,20 @@
         64,
         128
       ]
+    },
+    "studying": {
+      "frames": [
+        "studying/frame_01.png",
+        "studying/frame_02.png",
+        "studying/frame_03.png",
+        "studying/frame_04.png"
+      ],
+      "fps": 4,
+      "loop": true,
+      "anchor": [
+        64,
+        128
+      ]
     }
   }
 }

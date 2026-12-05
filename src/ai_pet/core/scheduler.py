@@ -346,9 +346,9 @@ class Scheduler:
                 await self._event_bus.publish(
                     EventName.REQUEST_STATE,
                     RequestStatePayload(
-                        state=PetState.WORKING.value,
+                        state=PetState.STUDYING.value,
                         reason="pomodoro_started",
-                        duration_s=5.0,
+                        duration_s=None,
                     ),
                 )
                 pet_name = getattr(self._nurturing_engine.profile, "name", "棉花糖")
@@ -357,10 +357,10 @@ class Scheduler:
                     ShowReplyPayload(
                         reply=(
                             f"🍅 {duration} 分鐘「{record.title}」開始計時囉{due_hint}！"
-                            f"{pet_name}戴上眼鏡陪你一起專心，時間到會跳出來叫你喔！"
+                            f"{pet_name}戴上小眼鏡坐到書桌前陪你一起專心看書，時間到會叫你喔！"
                         ),
                         emotion="happy",
-                        action="cheer",
+                        action="nod",
                         xp_delta=0,
                     ),
                 )

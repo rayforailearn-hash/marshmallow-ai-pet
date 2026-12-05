@@ -26,6 +26,7 @@ from ai_pet.core.event_bus import (
     EventBus,
     EventName,
     FullscreenChangedPayload,
+    LanguageChangedPayload,
     MuteChangedPayload,
     SettingsSavedPayload,
     TogglePayload,
@@ -106,6 +107,7 @@ class AppComponents:
     _hidden_by_fullscreen: bool = False
     sound_muted: bool = False
     sound_volume: float = 0.7
+    ui_language: str = "zh_TW"
     quit_requested: bool = False
     tick_count: int = 0
     _shutdown_done: bool = False
@@ -353,6 +355,8 @@ def create_app_components(
         0.0,
         min(1.0, settings_repo.get_float("sound_volume", resolved_config.sound.volume)),
     )
+    raw_lang = settings_repo.get("ui_language", resolved_config.pet.language) or resolved_config.pet.language
+    initial_language = "en" if str(raw_lang).strip().lower().startswith("en") else "zh_TW"
 
     # Core engines
     fsm = BehaviorFSM(
@@ -469,6 +473,7 @@ def create_app_components(
     tray._on_mute_changed(MuteChangedPayload(muted=initial_muted))
     status_panel._on_mute_changed(MuteChangedPayload(muted=initial_muted))
     status_panel._on_volume_changed(VolumePayload(volume=initial_volume))
+    status_panel.set_language(initial_language)
 
     window.position_changed.connect(chat_bubble.reposition_near)
     chat_bubble.reposition_near(window.frameGeometry())
@@ -503,6 +508,7 @@ def create_app_components(
         fullscreen_active=False,
         sound_muted=initial_muted,
         sound_volume=initial_volume,
+        ui_language=initial_language,
         _owns_loop=owns_loop,
         _start_scheduler=start_scheduler,
     )
@@ -661,6 +667,23 @@ def create_app_components(
             )
         await _sync_effective_dnd()
 
+    async def _on_set_language(payload: Any) -> None:
+        if isinstance(payload, LanguageChangedPayload):
+            raw = payload.language
+        elif isinstance(payload, str):
+            raw = payload
+        elif hasattr(payload, "language"):
+            raw = str(getattr(payload, "language", "zh_TW"))
+        else:
+            return
+        next_lang = "en" if str(raw).strip().lower().startswith("en") else "zh_TW"
+        components.ui_language = next_lang
+        settings_repo.set("ui_language", next_lang)
+        await event_bus.publish(
+            EventName.LANGUAGE_CHANGED,
+            LanguageChangedPayload(language=next_lang),
+        )
+
     def _on_app_quit_requested(_payload: Any) -> None:
         logger.info("APP_QUIT_REQUESTED received; shutting down cleanly")
         components.quit_requested = True
@@ -675,6 +698,7 @@ def create_app_components(
             event_bus.subscribe(EventName.FULLSCREEN_CHANGED, _on_fullscreen_changed),
             event_bus.subscribe(EventName.TOGGLE_MUTE, _on_toggle_mute),
             event_bus.subscribe(EventName.SET_VOLUME, _on_set_volume),
+            event_bus.subscribe(EventName.SET_LANGUAGE, _on_set_language),
             event_bus.subscribe(EventName.SETTINGS_SAVED, _on_settings_saved),
             event_bus.subscribe(EventName.APP_QUIT_REQUESTED, _on_app_quit_requested),
         ]

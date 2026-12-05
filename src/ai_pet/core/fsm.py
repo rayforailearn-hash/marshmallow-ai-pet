@@ -20,6 +20,7 @@ from ai_pet.core.event_bus import (
     RoamStepPayload,
     StateChangedPayload,
     StatsUpdatedPayload,
+    TodosUpdatedPayload,
 )
 
 logger = logging.getLogger(__name__)
@@ -31,6 +32,7 @@ class PetState(StrEnum):
     IDLE = "idle"
     WALK = "walk"
     SLEEPING = "sleeping"
+    STUDYING = "studying"
     HAPPY = "happy"
     EATING = "eating"
     THINKING = "thinking"
@@ -48,6 +50,7 @@ STATE_PRIORITY: dict[PetState, int] = {
     PetState.SPEAKING: 40,
     PetState.HAPPY: 40,
     PetState.EATING: 40,
+    PetState.STUDYING: 25,
     PetState.SLEEPING: 20,
     PetState.WALK: 10,
     PetState.IDLE: 0,
@@ -132,6 +135,7 @@ class BehaviorFSM:
         self._roam_px_remainder: float = 0.0
         self._facing_right: bool = True
         self._dnd_enabled: bool = False
+        self._studying_active: bool = False
         self._last_now: datetime | None = None
 
     def reconfigure(
@@ -159,6 +163,11 @@ class BehaviorFSM:
     @property
     def dnd_enabled(self) -> bool:
         return self._dnd_enabled
+
+    @property
+    def studying_active(self) -> bool:
+        """Whether an active Pomodoro session keeps Marshmallow in STUDYING baseline."""
+        return self._studying_active
 
     @property
     def facing_right(self) -> bool:
@@ -254,6 +263,31 @@ class BehaviorFSM:
         )
         return True
 
+    def _resolve_rest_state(self, ref_now: datetime | None = None) -> PetState:
+        """Determine the resting baseline state: STUDYING (Pomodoro) > SLEEPING (quiet_hours) > IDLE."""
+        if self._studying_active:
+            return PetState.STUDYING
+        if self.is_in_quiet_hours(ref_now):
+            return PetState.SLEEPING
+        return PetState.IDLE
+
+    async def set_studying_active(
+        self,
+        active: bool,
+        *,
+        reason: str = "pomodoro",
+        now: datetime | None = None,
+    ) -> None:
+        """Enable or disable Pomodoro study baseline without interrupting higher-priority states."""
+        next_active = bool(active)
+        self._studying_active = next_active
+        if next_active:
+            if self._state in (PetState.IDLE, PetState.WALK, PetState.SLEEPING):
+                await self.request_state(PetState.STUDYING, reason=reason, duration_s=None)
+        else:
+            if self._state == PetState.STUDYING:
+                await self.release_state(PetState.STUDYING, reason=reason, now=now)
+
     async def release_state(
         self,
         expected_state: PetState,
@@ -263,17 +297,19 @@ class BehaviorFSM:
     ) -> bool:
         """Release active state (e.g., DRAGGING or ALERT) if `state == expected_state`.
 
-        Transitions to IDLE (or SLEEPING if currently in quiet_hours) and emits STATE_CHANGED.
+        Transitions to STUDYING (if Pomodoro active), SLEEPING (if quiet_hours), or IDLE.
         """
         expected = PetState(expected_state)
         if self._state != expected:
             return False
 
+        ref_now = now if now is not None else self._last_now
         if expected == PetState.SLEEPING:
-            fallback = PetState.IDLE
-        else:
-            ref_now = now if now is not None else self._last_now
+            fallback = PetState.STUDYING if self._studying_active else PetState.IDLE
+        elif expected == PetState.STUDYING:
             fallback = PetState.SLEEPING if self.is_in_quiet_hours(ref_now) else PetState.IDLE
+        else:
+            fallback = self._resolve_rest_state(ref_now)
 
         return await self.request_state(fallback, reason=reason, force=True)
 
@@ -328,21 +364,22 @@ class BehaviorFSM:
                 if expired_state == PetState.WALK:
                     # Flip direction after completing a walk bout so the pet roams back and forth.
                     self._facing_right = not self._facing_right
-                if self.is_in_quiet_hours(ref_now):
-                    await self.request_state(
-                        PetState.SLEEPING,
-                        reason="quiet_hours",
-                        force=True,
-                    )
-                else:
-                    await self.request_state(
-                        PetState.IDLE,
-                        reason="duration_expired",
-                        force=True,
-                    )
+                fallback = self._resolve_rest_state(ref_now)
+                fallback_reason = (
+                    "pomodoro_studying"
+                    if fallback == PetState.STUDYING
+                    else ("quiet_hours" if fallback == PetState.SLEEPING else "duration_expired")
+                )
+                await self.request_state(
+                    fallback,
+                    reason=fallback_reason,
+                    force=True,
+                )
 
-        # 2. Quiet-hours sleep trigger
-        if self.is_in_quiet_hours(ref_now) and self._state in (PetState.IDLE, PetState.WALK):
+        # 2. Active Pomodoro baseline or quiet-hours sleep trigger
+        if self._studying_active and self._state in (PetState.IDLE, PetState.WALK, PetState.SLEEPING):
+            await self.request_state(PetState.STUDYING, reason="pomodoro_studying", duration_s=None)
+        elif self.is_in_quiet_hours(ref_now) and self._state in (PetState.IDLE, PetState.WALK):
             await self.request_state(PetState.SLEEPING, reason="quiet_hours")
 
         # 3. Autonomous roaming timer
@@ -438,6 +475,30 @@ class BehaviorFSM:
                     force=True,
                 )
 
+        async def _on_pomodoro_started(_payload: Any) -> None:
+            await self.set_studying_active(True, reason="pomodoro_started")
+
+        async def _on_pomodoro_completed(_payload: Any) -> None:
+            await self.set_studying_active(False, reason="pomodoro_completed")
+
+        async def _on_todos_updated(payload: Any) -> None:
+            if isinstance(payload, TodosUpdatedPayload):
+                items = payload.items
+            elif hasattr(payload, "items"):
+                items = getattr(payload, "items", ())
+            else:
+                return
+            has_pending_pomodoro = any(
+                getattr(item, "kind", "") == "pomodoro"
+                and getattr(item, "status", "") == "pending"
+                for item in items
+            )
+            if has_pending_pomodoro != self._studying_active:
+                await self.set_studying_active(
+                    has_pending_pomodoro,
+                    reason="pomodoro_sync",
+                )
+
         return [
             self._event_bus.subscribe(EventName.REQUEST_STATE, _on_request_state),
             self._event_bus.subscribe(EventName.DRAG_STARTED, _on_drag_started),
@@ -451,6 +512,9 @@ class BehaviorFSM:
             self._event_bus.subscribe(EventName.DND_CHANGED, _on_dnd_changed),
             self._event_bus.subscribe(EventName.STATS_UPDATED, _on_stats_updated),
             self._event_bus.subscribe(EventName.SHOW_REPLY, _on_show_reply),
+            self._event_bus.subscribe(EventName.POMODORO_STARTED, _on_pomodoro_started),
+            self._event_bus.subscribe(EventName.POMODORO_COMPLETED, _on_pomodoro_completed),
+            self._event_bus.subscribe(EventName.TODOS_UPDATED, _on_todos_updated),
         ]
 
 

@@ -18,6 +18,7 @@ FSM_TO_SPRITE_STATE: dict[str, str] = {
     "idle": "idle",        # overridden to "tired" when is_tired=True
     "walk": "walk",        # overridden to "tired" when is_tired=True
     "sleeping": "sleeping",
+    "studying": "studying",  # falls back smoothly to "working" if manifest lacks "studying"
     "happy": "happy",
     "eating": "eating",    # falls back smoothly to "happy" if manifest lacks "eating"
     "thinking": "thinking",
@@ -43,6 +44,7 @@ _DEFAULT_FPS_BY_STATE: dict[str, int] = {
     "walk": 12,
     "happy": 12,
     "eating": 12,
+    "studying": 4,
     "thinking": 12,
     "working": 12,
     "sleeping": 4,
@@ -342,6 +344,20 @@ def _generate_fallback_frames(
             painter.setPen(outline)
             painter.setBrush(bow_blue)
             painter.drawRoundedRect(QRectF(86.0, 84.0, 22.0, 15.0), 3.0, 3.0)
+        elif state == "studying":
+            # Round glasses + wooden study desk + open book fallback
+            glasses_pen = QPen(outline.color(), 2.2)
+            painter.setPen(glasses_pen)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawEllipse(QRectF(45.0, 44.0, 16.0, 15.0))
+            painter.drawEllipse(QRectF(67.0, 44.0, 16.0, 15.0))
+            painter.drawLine(QPointF(61.0, 51.0), QPointF(67.0, 51.0))
+            painter.setPen(outline)
+            painter.setBrush(QColor("#DFB889"))
+            painter.drawRoundedRect(QRectF(18.0, 96.0, 92.0, 22.0), 4.0, 4.0)
+            painter.setBrush(QColor("#FFFBF0"))
+            painter.drawRoundedRect(QRectF(36.0, 86.0, 56.0, 16.0), 3.0, 3.0)
+            painter.drawLine(QPointF(64.0, 86.0), QPointF(64.0, 102.0))
 
         painter.restore()
         painter.end()
@@ -388,7 +404,7 @@ class SpriteRenderer:
             base_w, base_h = _DEFAULT_CANVAS_SIZE
             scaled_w = max(1, round(base_w * self._scale))
             scaled_h = max(1, round(base_h * self._scale))
-            for state_name in (*DEFAULT_SPRITE_STATES, "eating"):
+            for state_name in (*DEFAULT_SPRITE_STATES, "eating", "studying"):
                 self._register_fallback_state(
                     state_name=state_name,
                     width=scaled_w,
@@ -523,6 +539,8 @@ class SpriteRenderer:
             return mapped
         if mapped == "eating" and "happy" in self._states:
             return "happy"
+        if mapped == "studying" and "working" in self._states:
+            return "working"
         if "idle" in self._states:
             return "idle"
         return next(iter(self._states))

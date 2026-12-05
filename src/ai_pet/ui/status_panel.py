@@ -35,6 +35,7 @@ from ai_pet.core.event_bus import (
     EventBus,
     EventName,
     FeedPetPayload,
+    LanguageChangedPayload,
     LevelUpPayload,
     MemoriesLoadedPayload,
     MemoryItemView,
@@ -60,13 +61,120 @@ _MEMORY_CATEGORY_ROLE = Qt.ItemDataRole.UserRole + 1
 _MEMORY_CONTENT_ROLE = Qt.ItemDataRole.UserRole + 2
 _MEMORY_IMPORTANCE_ROLE = Qt.ItemDataRole.UserRole + 3
 
-_MEMORY_CATEGORIES: tuple[tuple[str, str], ...] = (
-    ("preference", "偏好"),
-    ("project", "專案"),
-    ("habit", "習慣"),
-    ("fact", "資訊"),
-)
-_MEMORY_CATEGORY_LABELS: dict[str, str] = dict(_MEMORY_CATEGORIES)
+_MEMORY_CATEGORY_KEYS: tuple[str, ...] = ("preference", "project", "habit", "fact")
+
+_I18N: dict[str, dict[str, str]] = {
+    "zh_TW": {
+        "window_title": "{name} — 伴侶狀態面板",
+        "lang_button": "🌐 EN",
+        "lang_tooltip": "切換介面語言（繁體中文 / English）",
+        "mute_on": "🔇 已靜音",
+        "mute_off": "🔊 音效",
+        "volume_tooltip": "調整互動與提醒音效音量",
+        "tab_status": "狀態與待辦",
+        "tab_notes": "快速筆記",
+        "tab_memories": "長期記憶",
+        "xp_label": "經驗值 XP",
+        "energy_label": "體力 Energy",
+        "mood_label": "心情 Mood",
+        "affinity_label": "親密度 Affinity",
+        "traits_title": "性格傾向",
+        "trait_coder": "極客 Coder: {val}",
+        "trait_scholar": "學者 Scholar: {val}",
+        "trait_organizer": "效率控 Organizer: {val}",
+        "pet_button": "摸頭",
+        "feed_button": "餵小餅乾",
+        "pomodoro_start": "開始 {mins} 分鐘番茄鐘",
+        "pomodoro_duration": "專注時長",
+        "pomodoro_spin_suffix": " 分",
+        "pomodoro_preset": "{mins}分",
+        "pomodoro_default_title": "專注番茄鐘",
+        "pomodoro_finishing": "🍅 「{title}」即將完成！",
+        "pomodoro_countdown": "🍅 專注中：{title} — 剩餘 {mm:02d}:{ss:02d}",
+        "level_up_banner": "恭喜！{name} 升到 Lv. {level} 囉！",
+        "todo_title": "待辦與提醒",
+        "delete_selected": "刪除選取",
+        "todo_placeholder": "輸入新待辦事項，按 Enter 新增...",
+        "add_button": "新增",
+        "kind_todo": "待辦",
+        "kind_reminder": "提醒",
+        "kind_pomodoro": "番茄鐘",
+        "status_done": "[已完成]",
+        "notes_label": "筆記檔案",
+        "refresh_button": "重新整理",
+        "notes_placeholder": "尚未載入筆記內容，切換分頁或按「重新整理」即可查看...",
+        "notes_error": "讀取筆記失敗：{error}",
+        "notes_truncated": "檔案較長，僅顯示最新片段內容。",
+        "memory_search_placeholder": "搜尋記憶關鍵字或分類...",
+        "search_button": "搜尋",
+        "memory_importance": "重要度",
+        "memory_input_placeholder": "輸入新記憶或修改選取的記憶內容...",
+        "add_memory_button": "新增記憶",
+        "update_memory_button": "儲存修改",
+        "delete_button": "刪除",
+        "cat_preference": "偏好",
+        "cat_project": "專案",
+        "cat_habit": "習慣",
+        "cat_fact": "資訊",
+    },
+    "en": {
+        "window_title": "{name} — Companion Status",
+        "lang_button": "🌐 中文",
+        "lang_tooltip": "Switch interface language (English / 繁體中文)",
+        "mute_on": "🔇 Muted",
+        "mute_off": "🔊 Sound",
+        "volume_tooltip": "Adjust interaction & alert sound volume",
+        "tab_status": "Status & Todos",
+        "tab_notes": "Quick Notes",
+        "tab_memories": "Memories",
+        "xp_label": "XP",
+        "energy_label": "Energy",
+        "mood_label": "Mood",
+        "affinity_label": "Affinity",
+        "traits_title": "Personality Traits",
+        "trait_coder": "Coder: {val}",
+        "trait_scholar": "Scholar: {val}",
+        "trait_organizer": "Organizer: {val}",
+        "pet_button": "Pet",
+        "feed_button": "Feed Cookie",
+        "pomodoro_start": "Start {mins}m Pomodoro",
+        "pomodoro_duration": "Focus",
+        "pomodoro_spin_suffix": " min",
+        "pomodoro_preset": "{mins}m",
+        "pomodoro_default_title": "Focus Pomodoro",
+        "pomodoro_finishing": "🍅 \"{title}\" finishing soon!",
+        "pomodoro_countdown": "🍅 Focusing: {title} — {mm:02d}:{ss:02d} left",
+        "level_up_banner": "Yay! {name} reached Lv. {level}!",
+        "todo_title": "Todos & Reminders",
+        "delete_selected": "Delete",
+        "todo_placeholder": "Add a new todo and press Enter...",
+        "add_button": "Add",
+        "kind_todo": "Todo",
+        "kind_reminder": "Reminder",
+        "kind_pomodoro": "Pomodoro",
+        "status_done": "[Done]",
+        "notes_label": "Note File",
+        "refresh_button": "Refresh",
+        "notes_placeholder": "No notes loaded yet. Switch tab or click Refresh to view...",
+        "notes_error": "Failed to load notes: {error}",
+        "notes_truncated": "File is long; showing latest excerpt only.",
+        "memory_search_placeholder": "Search memories by keyword or category...",
+        "search_button": "Search",
+        "memory_importance": "Priority",
+        "memory_input_placeholder": "Enter a new memory or edit selected entry...",
+        "add_memory_button": "Add Memory",
+        "update_memory_button": "Save Changes",
+        "delete_button": "Delete",
+        "cat_preference": "Preference",
+        "cat_project": "Project",
+        "cat_habit": "Habit",
+        "cat_fact": "Fact",
+    },
+}
+
+
+def _normalize_language(lang: str | None) -> str:
+    return "en" if str(lang or "").strip().lower().startswith("en") else "zh_TW"
 
 _KIND_LABELS: dict[str, str] = {
     "todo": "待辦",
@@ -292,12 +400,13 @@ QListWidget#todoList::item:selected, QListWidget#memoryList::item:selected {
 """
 
 
-def _format_todo_text(item: TodoItemView) -> str:
-    kind_label = _KIND_LABELS.get(item.kind, item.kind)
+def _format_todo_text(item: TodoItemView, language: str = "zh_TW") -> str:
+    strings = _I18N.get(language, _I18N["zh_TW"])
+    kind_label = strings.get(f"kind_{item.kind}", item.kind)
     prefix = f"[{kind_label}] "
     suffix = f" ({item.due_at})" if item.due_at else ""
     if item.status == "done":
-        return f"{prefix}{item.title} [已完成]{suffix}"
+        return f"{prefix}{item.title} {strings['status_done']}{suffix}"
     return f"{prefix}{item.title}{suffix}"
 
 
@@ -319,10 +428,14 @@ class StatusPanel(QWidget):
         self._config = config
         self._cleaned_up = False
         self._last_stats: StatsUpdatedPayload | None = None
+        self._last_traits: tuple[int, int, int] = (0, 0, 0)
         self._todo_items: tuple[TodoItemView, ...] = ()
         self._memory_items: tuple[MemoryItemView, ...] = ()
         self._active_pomodoro_title: str = ""
         self._active_pomodoro_due: datetime | None = None
+        self._last_notes_error: str | None = None
+        self._last_notes_truncated: bool = False
+        self._language: str = _normalize_language(getattr(config.pet, "language", "zh_TW"))
 
         sound_cfg = getattr(config, "sound", None)
         self._muted: bool = bool(getattr(sound_cfg, "muted", False))
@@ -369,6 +482,11 @@ class StatusPanel(QWidget):
         self._level_label = QLabel("Lv. 1", header_card)
         self._level_label.setObjectName("levelBadge")
         header_row.addWidget(self._level_label)
+
+        self._language_button = QPushButton(header_card)
+        self._language_button.setObjectName("presetButton")
+        self._language_button.clicked.connect(self._on_language_clicked)
+        header_row.addWidget(self._language_button)
 
         header_vbox.addLayout(header_row)
 
@@ -436,42 +554,42 @@ class StatusPanel(QWidget):
         stats_layout.setHorizontalSpacing(10)
         stats_layout.setVerticalSpacing(8)
 
-        xp_title = QLabel("經驗值 XP", stats_card)
-        xp_title.setObjectName("statLabel")
+        self._xp_title_label = QLabel("經驗值 XP", stats_card)
+        self._xp_title_label.setObjectName("statLabel")
         self._xp_bar = QProgressBar(stats_card)
         self._xp_bar.setObjectName("xpBar")
         self._xp_bar.setRange(0, 100)
         self._xp_bar.setValue(0)
         self._xp_bar.setFormat("%v / %m XP")
 
-        energy_title = QLabel("體力 Energy", stats_card)
-        energy_title.setObjectName("statLabel")
+        self._energy_title_label = QLabel("體力 Energy", stats_card)
+        self._energy_title_label.setObjectName("statLabel")
         self._energy_bar = QProgressBar(stats_card)
         self._energy_bar.setObjectName("energyBar")
         self._energy_bar.setRange(0, 100)
         self._energy_bar.setValue(80)
         self._energy_bar.setFormat("%v / 100")
 
-        mood_title = QLabel("心情 Mood", stats_card)
-        mood_title.setObjectName("statLabel")
+        self._mood_title_label = QLabel("心情 Mood", stats_card)
+        self._mood_title_label.setObjectName("statLabel")
         self._mood_bar = QProgressBar(stats_card)
         self._mood_bar.setObjectName("moodBar")
         self._mood_bar.setRange(0, 100)
         self._mood_bar.setValue(80)
         self._mood_bar.setFormat("%v / 100")
 
-        affinity_title = QLabel("親密度 Affinity", stats_card)
-        affinity_title.setObjectName("statLabel")
+        self._affinity_title_label = QLabel("親密度 Affinity", stats_card)
+        self._affinity_title_label.setObjectName("statLabel")
         self._affinity_label = QLabel("0", stats_card)
         self._affinity_label.setObjectName("affinityLabel")
 
-        stats_layout.addWidget(xp_title, 0, 0)
+        stats_layout.addWidget(self._xp_title_label, 0, 0)
         stats_layout.addWidget(self._xp_bar, 0, 1)
-        stats_layout.addWidget(energy_title, 1, 0)
+        stats_layout.addWidget(self._energy_title_label, 1, 0)
         stats_layout.addWidget(self._energy_bar, 1, 1)
-        stats_layout.addWidget(mood_title, 2, 0)
+        stats_layout.addWidget(self._mood_title_label, 2, 0)
         stats_layout.addWidget(self._mood_bar, 2, 1)
-        stats_layout.addWidget(affinity_title, 3, 0)
+        stats_layout.addWidget(self._affinity_title_label, 3, 0)
         stats_layout.addWidget(self._affinity_label, 3, 1)
         stats_layout.setColumnStretch(1, 1)
 
@@ -484,9 +602,9 @@ class StatusPanel(QWidget):
         traits_vbox.setContentsMargins(12, 10, 12, 10)
         traits_vbox.setSpacing(6)
 
-        traits_title = QLabel("性格傾向", traits_card)
-        traits_title.setObjectName("sectionTitle")
-        traits_vbox.addWidget(traits_title)
+        self._traits_title_label = QLabel("性格傾向", traits_card)
+        self._traits_title_label.setObjectName("sectionTitle")
+        traits_vbox.addWidget(self._traits_title_label)
 
         traits_row = QHBoxLayout()
         traits_row.setContentsMargins(0, 0, 0, 0)
@@ -538,9 +656,9 @@ class StatusPanel(QWidget):
         pomodoro_cfg_row.setContentsMargins(0, 0, 0, 0)
         pomodoro_cfg_row.setSpacing(6)
 
-        pomo_label = QLabel("專注時長", status_tab)
-        pomo_label.setObjectName("statLabel")
-        pomodoro_cfg_row.addWidget(pomo_label)
+        self._pomo_label = QLabel("專注時長", status_tab)
+        self._pomo_label.setObjectName("statLabel")
+        pomodoro_cfg_row.addWidget(self._pomo_label)
 
         self._pomodoro_minutes_spin = QSpinBox(status_tab)
         self._pomodoro_minutes_spin.setObjectName("pomodoroSpin")
@@ -550,6 +668,7 @@ class StatusPanel(QWidget):
         self._pomodoro_minutes_spin.valueChanged.connect(self._on_pomodoro_minutes_changed)
         pomodoro_cfg_row.addWidget(self._pomodoro_minutes_spin)
 
+        self._pomodoro_preset_values: tuple[int, ...] = tuple(presets)
         preset_buttons: list[QPushButton] = []
         for preset_min in presets:
             btn = QPushButton(f"{preset_min}分", status_tab)
@@ -575,9 +694,9 @@ class StatusPanel(QWidget):
         todo_header_row.setContentsMargins(0, 0, 0, 0)
         todo_header_row.setSpacing(6)
 
-        todo_title = QLabel("待辦與提醒", todo_card)
-        todo_title.setObjectName("sectionTitle")
-        todo_header_row.addWidget(todo_title)
+        self._todo_title_label = QLabel("待辦與提醒", todo_card)
+        self._todo_title_label.setObjectName("sectionTitle")
+        todo_header_row.addWidget(self._todo_title_label)
         todo_header_row.addStretch(1)
 
         self._delete_todo_button = QPushButton("刪除選取", todo_card)
@@ -633,9 +752,9 @@ class StatusPanel(QWidget):
         notes_bar.setContentsMargins(0, 0, 0, 0)
         notes_bar.setSpacing(6)
 
-        notes_label = QLabel("筆記檔案", notes_card)
-        notes_label.setObjectName("sectionTitle")
-        notes_bar.addWidget(notes_label)
+        self._notes_label = QLabel("筆記檔案", notes_card)
+        self._notes_label.setObjectName("sectionTitle")
+        notes_bar.addWidget(self._notes_label)
 
         self._notes_combo = QComboBox(notes_card)
         self._notes_combo.setObjectName("notesCombo")
@@ -705,13 +824,13 @@ class StatusPanel(QWidget):
 
         self._memory_category_combo = QComboBox(memories_card)
         self._memory_category_combo.setObjectName("memoryCategoryCombo")
-        for cat_key, cat_label in _MEMORY_CATEGORIES:
-            self._memory_category_combo.addItem(f"{cat_label} ({cat_key})", cat_key)
+        for cat_key in _MEMORY_CATEGORY_KEYS:
+            self._memory_category_combo.addItem(cat_key, cat_key)
         mem_meta_row.addWidget(self._memory_category_combo, 1)
 
-        imp_label = QLabel("重要度", memories_card)
-        imp_label.setObjectName("statLabel")
-        mem_meta_row.addWidget(imp_label)
+        self._memory_imp_label = QLabel("重要度", memories_card)
+        self._memory_imp_label.setObjectName("statLabel")
+        mem_meta_row.addWidget(self._memory_imp_label)
 
         self._memory_importance_spin = QSpinBox(memories_card)
         self._memory_importance_spin.setObjectName("memoryImportanceSpin")
@@ -775,7 +894,10 @@ class StatusPanel(QWidget):
             self._event_bus.subscribe(EventName.MEMORIES_LOADED, self._on_memories_loaded),
             self._event_bus.subscribe(EventName.MUTE_CHANGED, self._on_mute_changed),
             self._event_bus.subscribe(EventName.VOLUME_CHANGED, self._on_volume_changed),
+            self._event_bus.subscribe(EventName.LANGUAGE_CHANGED, self._on_language_changed),
         ]
+
+        self._apply_language()
 
     # ------------------------------------------------------------------
     # Inspection properties
@@ -917,12 +1039,111 @@ class StatusPanel(QWidget):
     def delete_memory_button(self) -> QPushButton:
         return self._delete_memory_button
 
+    @property
+    def language(self) -> str:
+        return self._language
+
+    @property
+    def language_button(self) -> QPushButton:
+        return self._language_button
+
+    def _t(self, key: str, **kwargs: Any) -> str:
+        strings = _I18N.get(self._language, _I18N["zh_TW"])
+        template = strings.get(key, _I18N["zh_TW"].get(key, key))
+        return template.format(**kwargs) if kwargs else template
+
+    def set_language(self, language: str) -> str:
+        """Switch panel language (`'zh_TW'` or `'en'`) and re-render all visible UI text."""
+        normalized = _normalize_language(language)
+        self._language = normalized
+        if not self._cleaned_up:
+            self._apply_language()
+        return self._language
+
+    def _apply_language(self) -> None:
+        self.setWindowTitle(self._t("window_title", name=self._config.pet.name))
+        self._language_button.setText(self._t("lang_button"))
+        self._language_button.setToolTip(self._t("lang_tooltip"))
+        self._update_mute_button_text()
+        self._volume_slider.setToolTip(self._t("volume_tooltip"))
+
+        self._tab_widget.setTabText(0, self._t("tab_status"))
+        self._tab_widget.setTabText(self._NOTES_TAB_INDEX, self._t("tab_notes"))
+        self._tab_widget.setTabText(self._MEMORIES_TAB_INDEX, self._t("tab_memories"))
+
+        self._xp_title_label.setText(self._t("xp_label"))
+        self._energy_title_label.setText(self._t("energy_label"))
+        self._mood_title_label.setText(self._t("mood_label"))
+        self._affinity_title_label.setText(self._t("affinity_label"))
+
+        self._traits_title_label.setText(self._t("traits_title"))
+        coder, scholar, organizer = self._last_traits
+        self._trait_coder_label.setText(self._t("trait_coder", val=coder))
+        self._trait_scholar_label.setText(self._t("trait_scholar", val=scholar))
+        self._trait_organizer_label.setText(self._t("trait_organizer", val=organizer))
+
+        self._pet_button.setText(self._t("pet_button"))
+        self._feed_button.setText(self._t("feed_button"))
+        self._pomo_label.setText(self._t("pomodoro_duration"))
+        self._pomodoro_minutes_spin.setSuffix(self._t("pomodoro_spin_suffix"))
+        self._pomodoro_button.setText(
+            self._t("pomodoro_start", mins=int(self._pomodoro_minutes_spin.value()))
+        )
+        for btn, preset_min in zip(self._pomodoro_preset_buttons, self._pomodoro_preset_values):
+            btn.setText(self._t("pomodoro_preset", mins=preset_min))
+
+        self._todo_title_label.setText(self._t("todo_title"))
+        self._delete_todo_button.setText(self._t("delete_selected"))
+        self._todo_input.setPlaceholderText(self._t("todo_placeholder"))
+        self._add_todo_button.setText(self._t("add_button"))
+
+        self._notes_label.setText(self._t("notes_label"))
+        self._refresh_notes_button.setText(self._t("refresh_button"))
+        self._notes_viewer.setPlaceholderText(self._t("notes_placeholder"))
+        if self._last_notes_error:
+            self._notes_notice_label.setText(self._t("notes_error", error=self._last_notes_error))
+            self._notes_notice_label.show()
+        elif self._last_notes_truncated:
+            self._notes_notice_label.setText(self._t("notes_truncated"))
+            self._notes_notice_label.show()
+
+        self._memory_search_input.setPlaceholderText(self._t("memory_search_placeholder"))
+        self._search_memories_button.setText(self._t("search_button"))
+        self._memory_imp_label.setText(self._t("memory_importance"))
+        self._memory_input.setPlaceholderText(self._t("memory_input_placeholder"))
+        self._add_memory_button.setText(self._t("add_memory_button"))
+        self._update_memory_button.setText(self._t("update_memory_button"))
+        self._delete_memory_button.setText(self._t("delete_button"))
+
+        # Refresh memory category combo labels preserving current selection
+        current_cat = self._memory_category_combo.currentData()
+        blocker = QSignalBlocker(self._memory_category_combo)
+        try:
+            for idx, cat_key in enumerate(_MEMORY_CATEGORY_KEYS):
+                cat_label = self._t(f"cat_{cat_key}")
+                display = f"{cat_label} ({cat_key})" if self._language == "zh_TW" else cat_label
+                self._memory_category_combo.setItemText(idx, display)
+            if current_cat is not None:
+                found = self._memory_category_combo.findData(current_cat)
+                if found >= 0:
+                    self._memory_category_combo.setCurrentIndex(found)
+        finally:
+            del blocker
+
+        # Re-render dynamic list rows & countdown banner in the active language
+        if self._todo_items:
+            self._rebuild_todo_list_widget()
+        if self._memory_items:
+            self._rebuild_memory_list_widget()
+        if self._active_pomodoro_due is not None:
+            self._update_pomodoro_countdown()
+
     def update_config(self, config: AppConfig) -> None:
         """Apply live configuration changes (pet name, default Pomodoro minutes)."""
         self._config = config
         if self._cleaned_up:
             return
-        self.setWindowTitle(f"{config.pet.name} — 伴侶狀態面板")
+        self.setWindowTitle(self._t("window_title", name=config.pet.name))
         if hasattr(self, "_name_label"):
             self._name_label.setText(f"☁️ {config.pet.name}")
         default_mins = max(1, int(getattr(config.assistant, "default_pomodoro_minutes", 25)))
@@ -984,9 +1205,10 @@ class StatusPanel(QWidget):
         self._mood_bar.setValue(max(0, min(100, mood)))
 
         self._affinity_label.setText(str(max(0, affinity)))
-        self._trait_coder_label.setText(f"極客 Coder: {max(0, trait_coder)}")
-        self._trait_scholar_label.setText(f"學者 Scholar: {max(0, trait_scholar)}")
-        self._trait_organizer_label.setText(f"效率控 Organizer: {max(0, trait_organizer)}")
+        self._last_traits = (max(0, trait_coder), max(0, trait_scholar), max(0, trait_organizer))
+        self._trait_coder_label.setText(self._t("trait_coder", val=self._last_traits[0]))
+        self._trait_scholar_label.setText(self._t("trait_scholar", val=self._last_traits[1]))
+        self._trait_organizer_label.setText(self._t("trait_organizer", val=self._last_traits[2]))
 
         if leveled_up:
             self._show_level_up_banner(max(1, level))
@@ -1029,12 +1251,16 @@ class StatusPanel(QWidget):
                 )
 
         self._todo_items = tuple(normalized)
+        self._rebuild_todo_list_widget()
+        self._delete_todo_button.setEnabled(self._todo_list.currentItem() is not None)
+        self._sync_pomodoro_from_todos()
 
+    def _rebuild_todo_list_widget(self) -> None:
         blocker = QSignalBlocker(self._todo_list)
         try:
             self._todo_list.clear()
             for item_view in self._todo_items:
-                list_item = QListWidgetItem(_format_todo_text(item_view))
+                list_item = QListWidgetItem(_format_todo_text(item_view, self._language))
                 list_item.setData(_TODO_ID_ROLE, item_view.id)
                 list_item.setData(_TODO_STATUS_ROLE, item_view.status)
                 flags = (
@@ -1051,9 +1277,6 @@ class StatusPanel(QWidget):
                 self._todo_list.addItem(list_item)
         finally:
             del blocker
-
-        self._delete_todo_button.setEnabled(self._todo_list.currentItem() is not None)
-        self._sync_pomodoro_from_todos()
 
     def add_todo(self, title: str, *, kind: str = "todo", due_minutes: int | None = None) -> bool:
         """Emit CREATE_TODO for a non-empty todo title."""
@@ -1155,11 +1378,19 @@ class StatusPanel(QWidget):
                 )
 
         self._memory_items = tuple(normalized)
+        self._rebuild_memory_list_widget()
+        has_sel = self._memory_list.currentItem() is not None
+        self._update_memory_button.setEnabled(has_sel)
+        self._delete_memory_button.setEnabled(has_sel)
+
+    def _rebuild_memory_list_widget(self) -> None:
         blocker = QSignalBlocker(self._memory_list)
         try:
             self._memory_list.clear()
             for item_view in self._memory_items:
-                cat_label = _MEMORY_CATEGORY_LABELS.get(item_view.category, item_view.category)
+                cat_label = self._t(f"cat_{item_view.category}")
+                if cat_label == f"cat_{item_view.category}":
+                    cat_label = item_view.category
                 stars = "★" * max(1, min(5, int(item_view.importance)))
                 text = f"[{cat_label} {stars}] {item_view.content}"
                 list_item = QListWidgetItem(text)
@@ -1170,10 +1401,6 @@ class StatusPanel(QWidget):
                 self._memory_list.addItem(list_item)
         finally:
             del blocker
-
-        has_sel = self._memory_list.currentItem() is not None
-        self._update_memory_button.setEnabled(has_sel)
-        self._delete_memory_button.setEnabled(has_sel)
 
     def add_memory(
         self,
@@ -1275,10 +1502,22 @@ class StatusPanel(QWidget):
     # ------------------------------------------------------------------
 
     def _update_mute_button_text(self) -> None:
-        self._mute_button.setText("🔇 已靜音" if self._muted else "🔊 音效")
+        self._mute_button.setText(self._t("mute_on") if self._muted else self._t("mute_off"))
+
+    def _on_language_clicked(self) -> None:
+        if self._cleaned_up:
+            return
+        next_lang = "en" if self._language == "zh_TW" else "zh_TW"
+        self.set_language(next_lang)
+        self._event_bus.emit_nowait(
+            EventName.SET_LANGUAGE,
+            LanguageChangedPayload(language=next_lang),
+        )
 
     def _show_level_up_banner(self, new_level: int) -> None:
-        self._level_up_banner.setText(f"恭喜！{self._config.pet.name} 升到 Lv. {new_level} 囉！")
+        self._level_up_banner.setText(
+            self._t("level_up_banner", name=self._config.pet.name, level=new_level)
+        )
         self._level_up_banner.show()
         self._level_up_timer.start(self._LEVEL_UP_BANNER_MS)
 
@@ -1303,14 +1542,18 @@ class StatusPanel(QWidget):
             self._event_bus.emit_nowait(EventName.FEED_PET, FeedPetPayload(snack="cookie"))
 
     def _on_pomodoro_minutes_changed(self, minutes: int) -> None:
-        self._pomodoro_button.setText(f"開始 {int(minutes)} 分鐘番茄鐘")
+        self._pomodoro_button.setText(self._t("pomodoro_start", mins=int(minutes)))
 
     def _on_pomodoro_clicked(self) -> None:
         if not self._cleaned_up:
             minutes = max(1, int(self._pomodoro_minutes_spin.value()))
             self._event_bus.emit_nowait(
                 EventName.CREATE_TODO,
-                CreateTodoPayload(title="專注番茄鐘", kind="pomodoro", due_minutes=minutes),
+                CreateTodoPayload(
+                    title=self._t("pomodoro_default_title"),
+                    kind="pomodoro",
+                    due_minutes=minutes,
+                ),
             )
 
     def _on_add_todo_clicked(self) -> None:
@@ -1486,6 +1729,19 @@ class StatusPanel(QWidget):
         finally:
             del blocker
 
+    def _on_language_changed(self, payload: Any) -> None:
+        if self._cleaned_up:
+            return
+        if isinstance(payload, LanguageChangedPayload):
+            raw = payload.language
+        elif isinstance(payload, str):
+            raw = payload
+        elif hasattr(payload, "language"):
+            raw = str(getattr(payload, "language", "zh_TW"))
+        else:
+            return
+        self.set_language(raw)
+
     def _on_notes_loaded(self, payload: Any) -> None:
         if self._cleaned_up:
             return
@@ -1523,13 +1779,15 @@ class StatusPanel(QWidget):
         finally:
             del blocker
 
+        self._last_notes_error = str(error) if error else None
+        self._last_notes_truncated = bool(truncated) and not error
         if error:
-            self._notes_notice_label.setText(f"讀取筆記失敗：{error}")
+            self._notes_notice_label.setText(self._t("notes_error", error=error))
             self._notes_notice_label.show()
             self._notes_viewer.setPlainText("")
         else:
             if truncated:
-                self._notes_notice_label.setText("檔案較長，僅顯示最新片段內容。")
+                self._notes_notice_label.setText(self._t("notes_truncated"))
                 self._notes_notice_label.show()
             else:
                 self._notes_notice_label.hide()
@@ -1574,12 +1832,19 @@ class StatusPanel(QWidget):
             return
         remaining = int((self._active_pomodoro_due - datetime.now()).total_seconds())
         if remaining <= 0:
-            self._pomodoro_banner.setText(f"🍅 「{self._active_pomodoro_title}」即將完成！")
+            self._pomodoro_banner.setText(
+                self._t("pomodoro_finishing", title=self._active_pomodoro_title)
+            )
             self._pomodoro_banner.show()
             return
         mins, secs = divmod(remaining, 60)
         self._pomodoro_banner.setText(
-            f"🍅 專注中：{self._active_pomodoro_title} — 剩餘 {mins:02d}:{secs:02d}"
+            self._t(
+                "pomodoro_countdown",
+                title=self._active_pomodoro_title,
+                mm=mins,
+                ss=secs,
+            )
         )
         self._pomodoro_banner.show()
 
