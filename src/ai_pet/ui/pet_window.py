@@ -39,6 +39,7 @@ from ai_pet.core.event_bus import (
     PetPettedPayload,
     PositionPayload,
     ShowReplyPayload,
+    SkinChangedPayload,
     StateChangedPayload,
     TogglePayload,
     UserMessagePayload,
@@ -89,6 +90,7 @@ _CONTEXT_MENU_I18N: dict[str, dict[str, str]] = {
 def _normalize_language(lang: str | None) -> str:
     return "en" if str(lang or "").strip().lower().startswith("en") else "zh_TW"
 from ai_pet.ui.particle_overlay import ParticleOverlay
+from ai_pet.ui.radial_menu import RadialMenu
 from ai_pet.ui.sprite_renderer import SpriteRenderer
 
 _MICRO_ANIM_DURATIONS_S: dict[str, float] = {
@@ -221,6 +223,9 @@ class PetWindow(QWidget):
 
         # Click-through vector particle overlay centered on PetWindow
         self._particle_overlay = ParticleOverlay(always_on_top=config.pet.always_on_top)
+        # Floating orbit bubble radial menu (right-click)
+        self._current_skin: str = str(getattr(config.pet, "skin", "storybook"))
+        self._radial_menu = RadialMenu(event_bus, config)
 
         # Mouse interaction state
         self._left_pressed = False
@@ -276,6 +281,10 @@ class PetWindow(QWidget):
     @property
     def particle_overlay(self) -> ParticleOverlay:
         return self._particle_overlay
+
+    @property
+    def radial_menu(self) -> RadialMenu:
+        return self._radial_menu
 
     @property
     def active_micro_action(self) -> str | None:
@@ -432,13 +441,16 @@ class PetWindow(QWidget):
         return self._language
 
     def set_language(self, language: str) -> str:
-        """Switch right-click context menu labels to `zh_TW` or `en`."""
+        """Switch right-click context menu & radial bubble menu labels to `zh_TW` or `en`."""
         self._language = _normalize_language(language)
+        self._radial_menu.set_language(self._language)
         return self._language
 
     def update_config(self, config: AppConfig) -> None:
-        """Apply updated runtime configuration (e.g., default Pomodoro minutes in context menu)."""
+        """Apply updated runtime configuration (Pomodoro minutes, custom radial actions)."""
         self._config = config
+        self._current_skin = str(getattr(config.pet, "skin", self._current_skin))
+        self._radial_menu.update_config(config)
 
     def clamp_position(self, pos: QPoint) -> QPoint:
         """Clamp window top-left position inside nearest screen's availableGeometry."""
@@ -570,8 +582,17 @@ class PetWindow(QWidget):
         return menu
 
     def _open_context_menu(self, global_pos: QPoint) -> None:
-        menu = self.create_context_menu()
-        menu.popup(global_pos)
+        del global_pos
+        if self._cleaned_up:
+            return
+        if self._radial_menu.isVisible():
+            self._radial_menu.close_menu()
+            return
+        self._radial_menu.open_around(
+            self.frameGeometry(),
+            current_state=self._current_fsm_state,
+            current_skin=self._current_skin,
+        )
 
     def _track_petting(self, local_x: int) -> None:
         now = time.monotonic()
@@ -714,7 +735,17 @@ class PetWindow(QWidget):
         self._update_window_mask()
         self.update()
 
-    def _on_skin_changed(self, _payload: Any) -> None:
+    def _on_skin_changed(self, payload: Any) -> None:
+        if isinstance(payload, SkinChangedPayload):
+            skin = payload.skin
+        elif isinstance(payload, str):
+            skin = payload
+        elif hasattr(payload, "skin"):
+            skin = str(getattr(payload, "skin", self._current_skin))
+        else:
+            skin = self._current_skin
+        self._current_skin = "flocked_3d" if str(skin).strip().lower() == "flocked_3d" else "storybook"
+        self._radial_menu.set_skin(self._current_skin)
         self.refresh_sprites()
 
     # ------------------------------------------------------------------
@@ -772,6 +803,7 @@ class PetWindow(QWidget):
                 self._is_dragging = True
                 self._stop_micro_animation()
                 self._particle_overlay.clear()
+                self._radial_menu.close_menu()
                 self._event_bus.emit_nowait(
                     EventName.DRAG_STARTED,
                     PositionPayload(x=self.pos().x(), y=self.pos().y()),
@@ -856,6 +888,7 @@ class PetWindow(QWidget):
         super().hideEvent(event)
         self._stop_micro_animation()
         self._particle_overlay.clear()
+        self._radial_menu.close_menu()
 
     def contextMenuEvent(self, event: QContextMenuEvent) -> None:
         if event.reason() != QContextMenuEvent.Reason.Mouse:
@@ -867,7 +900,7 @@ class PetWindow(QWidget):
         super().closeEvent(event)
 
     def cleanup(self) -> None:
-        """Stop all internal QTimers, clean up ParticleOverlay, and unsubscribe EventBus."""
+        """Stop all internal QTimers, clean up ParticleOverlay & RadialMenu, and unsubscribe."""
         if self._cleaned_up:
             return
         self._cleaned_up = True
@@ -878,6 +911,8 @@ class PetWindow(QWidget):
         self._micro_transform = None
         self._transformed_pixmap = None
 
+        self._radial_menu.cleanup()
+        self._radial_menu.close()
         self._particle_overlay.cleanup()
         self._particle_overlay.close()
 

@@ -30,7 +30,12 @@ from PySide6.QtWidgets import (
 )
 from pydantic import ValidationError
 
-from ai_pet.config import AppConfig, is_api_key_configured
+from ai_pet.config import (
+    ALL_RADIAL_MENU_ACTIONS,
+    AppConfig,
+    DEFAULT_RADIAL_MENU_ACTIONS,
+    is_api_key_configured,
+)
 from ai_pet.core.event_bus import (
     EventBus,
     EventName,
@@ -38,6 +43,7 @@ from ai_pet.core.event_bus import (
     SettingsSavedPayload,
     SkinChangedPayload,
 )
+from ai_pet.ui.radial_menu import RADIAL_ACTION_LABELS
 
 _SKIN_KEYS: tuple[str, ...] = ("storybook", "flocked_3d")
 
@@ -62,6 +68,14 @@ _SETTINGS_I18N: dict[str, dict[str, str]] = {
         "tab_llm": "AI 模型",
         "tab_assistant": "小幫手與快捷鍵",
         "tab_sound": "音效與免打擾",
+        "tab_radial": "轉盤選單",
+        # Radial tab
+        "radial_hint": "勾選 3～8 個想放上右鍵泡泡轉盤的功能（順時針自 12 點鐘排列）。未勾選的功能仍可於控制面板、托盤或對話指令中使用。",
+        "radial_count": "已選 {count} / 8 格",
+        "radial_up": "上移 ↑",
+        "radial_down": "下移 ↓",
+        "radial_reset": "還原預設 8 格",
+        "radial_count_err": "右鍵轉盤必須勾選 3 至 8 個項目（目前選取了 {count} 個）。",
         # Pet tab
         "lbl_pet_name": "寵物名稱",
         "lbl_skin": "外觀皮膚",
@@ -143,6 +157,14 @@ _SETTINGS_I18N: dict[str, dict[str, str]] = {
         "tab_llm": "AI Model",
         "tab_assistant": "Assistant & Hotkeys",
         "tab_sound": "Sound & DND",
+        "tab_radial": "Radial Menu",
+        # Radial tab
+        "radial_hint": "Check 3–8 actions to pin on the right-click bubble wheel (clockwise from 12 o'clock). Unchecked actions stay accessible via Status Panel, Tray, or Chat.",
+        "radial_count": "Selected: {count} / 8",
+        "radial_up": "Move Up ↑",
+        "radial_down": "Move Down ↓",
+        "radial_reset": "Reset Defaults",
+        "radial_count_err": "Please select between 3 and 8 radial menu actions (currently {count}).",
         # Pet tab
         "lbl_pet_name": "Pet Name",
         "lbl_skin": "Pet Skin",
@@ -380,6 +402,7 @@ class SettingsDialog(QWidget):
         self._build_llm_tab()
         self._build_assistant_tab()
         self._build_sound_tab()
+        self._build_radial_tab()
 
         btn_row = QHBoxLayout()
         btn_row.setContentsMargins(0, 0, 0, 0)
@@ -444,6 +467,7 @@ class SettingsDialog(QWidget):
         self._tabs.setTabText(1, self._t("tab_llm"))
         self._tabs.setTabText(2, self._t("tab_assistant"))
         self._tabs.setTabText(3, self._t("tab_sound"))
+        self._tabs.setTabText(4, self._t("tab_radial"))
 
         # Tab 0: Pet
         self._lbl_pet_name.setText(self._t("lbl_pet_name"))
@@ -520,6 +544,14 @@ class SettingsDialog(QWidget):
                 self._sound_quiet_mode_combo.setItemText(idx, self._t(f"qmode_{mode_key}"))
         finally:
             del q_blocker
+
+        # Tab 4: Radial Menu Customizer
+        self._radial_hint_label.setText(self._t("radial_hint"))
+        self._radial_up_button.setText(self._t("radial_up"))
+        self._radial_down_button.setText(self._t("radial_down"))
+        self._radial_reset_button.setText(self._t("radial_reset"))
+        self._refresh_radial_list_labels()
+        self._update_radial_count_label()
 
     # ------------------------------------------------------------------
     # Tab builders
@@ -751,6 +783,49 @@ class SettingsDialog(QWidget):
 
         self._tabs.addTab(tab, "")
 
+    def _build_radial_tab(self) -> None:
+        tab = QWidget(self._tabs)
+        layout = QVBoxLayout(tab)
+        layout.setContentsMargins(14, 12, 14, 12)
+        layout.setSpacing(8)
+
+        self._radial_hint_label = QLabel("", tab)
+        self._radial_hint_label.setWordWrap(True)
+        layout.addWidget(self._radial_hint_label)
+
+        bar_row = QHBoxLayout()
+        bar_row.setContentsMargins(0, 0, 0, 0)
+        bar_row.setSpacing(6)
+
+        self._radial_count_label = QLabel("", tab)
+        self._radial_count_label.setObjectName("keyStatusInfo")
+        bar_row.addWidget(self._radial_count_label)
+        bar_row.addStretch(1)
+
+        self._radial_up_button = QPushButton("", tab)
+        self._radial_up_button.setObjectName("actionButton")
+        self._radial_up_button.clicked.connect(self._on_radial_move_up)
+        bar_row.addWidget(self._radial_up_button)
+
+        self._radial_down_button = QPushButton("", tab)
+        self._radial_down_button.setObjectName("actionButton")
+        self._radial_down_button.clicked.connect(self._on_radial_move_down)
+        bar_row.addWidget(self._radial_down_button)
+
+        self._radial_reset_button = QPushButton("", tab)
+        self._radial_reset_button.setObjectName("actionButton")
+        self._radial_reset_button.clicked.connect(self._on_radial_reset)
+        bar_row.addWidget(self._radial_reset_button)
+
+        layout.addLayout(bar_row)
+
+        self._radial_list = QListWidget(tab)
+        self._radial_list.setObjectName("radialActionsList")
+        self._radial_list.itemChanged.connect(self._on_radial_item_changed)
+        layout.addWidget(self._radial_list, 1)
+
+        self._tabs.addTab(tab, "")
+
     # ------------------------------------------------------------------
     # Inspection properties
     # ------------------------------------------------------------------
@@ -758,6 +833,115 @@ class SettingsDialog(QWidget):
     @property
     def tabs(self) -> QTabWidget:
         return self._tabs
+
+    @property
+    def radial_list(self) -> QListWidget:
+        return self._radial_list
+
+    @property
+    def radial_move_up_button(self) -> QPushButton:
+        return self._radial_up_button
+
+    @property
+    def radial_move_down_button(self) -> QPushButton:
+        return self._radial_down_button
+
+    @property
+    def radial_reset_button(self) -> QPushButton:
+        return self._radial_reset_button
+
+    def selected_radial_actions(self) -> list[str]:
+        """Return checked radial menu action keys in their current clockwise list order."""
+        selected: list[str] = []
+        for idx in range(self._radial_list.count()):
+            item = self._radial_list.item(idx)
+            if item is not None and item.checkState() == Qt.CheckState.Checked:
+                key = str(item.data(Qt.ItemDataRole.UserRole) or "")
+                if key:
+                    selected.append(key)
+        return selected
+
+    def _radial_action_description(self, key: str) -> str:
+        table = RADIAL_ACTION_LABELS.get(self._language, RADIAL_ACTION_LABELS["zh_TW"])
+        return table.get(f"desc_{key}", table.get(key, key))
+
+    def _populate_radial_list(self, active_actions: list[str] | tuple[str, ...]) -> None:
+        ordered_active = [k for k in active_actions if k in ALL_RADIAL_MENU_ACTIONS]
+        if len(ordered_active) < 3:
+            ordered_active = list(DEFAULT_RADIAL_MENU_ACTIONS)
+        active_set = set(ordered_active)
+        ordered_all = [*ordered_active, *(k for k in ALL_RADIAL_MENU_ACTIONS if k not in active_set)]
+
+        blocker = QSignalBlocker(self._radial_list)
+        try:
+            self._radial_list.clear()
+            for key in ordered_all:
+                item = QListWidgetItem(self._radial_action_description(key))
+                item.setData(Qt.ItemDataRole.UserRole, key)
+                item.setFlags(
+                    item.flags()
+                    | Qt.ItemFlag.ItemIsUserCheckable
+                    | Qt.ItemFlag.ItemIsEnabled
+                    | Qt.ItemFlag.ItemIsSelectable
+                )
+                item.setCheckState(
+                    Qt.CheckState.Checked if key in active_set else Qt.CheckState.Unchecked
+                )
+                self._radial_list.addItem(item)
+        finally:
+            del blocker
+        self._update_radial_count_label()
+
+    def _refresh_radial_list_labels(self) -> None:
+        blocker = QSignalBlocker(self._radial_list)
+        try:
+            for idx in range(self._radial_list.count()):
+                item = self._radial_list.item(idx)
+                if item is not None:
+                    key = str(item.data(Qt.ItemDataRole.UserRole) or "")
+                    item.setText(self._radial_action_description(key))
+        finally:
+            del blocker
+
+    def _update_radial_count_label(self) -> None:
+        count = len(self.selected_radial_actions())
+        self._radial_count_label.setText(self._t("radial_count", count=count))
+        obj_name = "keyStatusOk" if 3 <= count <= 8 else "keyStatusWarn"
+        self._radial_count_label.setObjectName(obj_name)
+        style = self._radial_count_label.style()
+        if style is not None:
+            style.unpolish(self._radial_count_label)
+            style.polish(self._radial_count_label)
+
+    def _on_radial_item_changed(self, _item: QListWidgetItem) -> None:
+        self._update_radial_count_label()
+
+    def _on_radial_move_up(self) -> None:
+        row = self._radial_list.currentRow()
+        if row <= 0:
+            return
+        blocker = QSignalBlocker(self._radial_list)
+        try:
+            item = self._radial_list.takeItem(row)
+            self._radial_list.insertItem(row - 1, item)
+            self._radial_list.setCurrentRow(row - 1)
+        finally:
+            del blocker
+
+    def _on_radial_move_down(self) -> None:
+        row = self._radial_list.currentRow()
+        if row < 0 or row >= self._radial_list.count() - 1:
+            return
+        blocker = QSignalBlocker(self._radial_list)
+        try:
+            item = self._radial_list.takeItem(row)
+            self._radial_list.insertItem(row + 1, item)
+            self._radial_list.setCurrentRow(row + 1)
+        finally:
+            del blocker
+
+    def _on_radial_reset(self) -> None:
+        self._populate_radial_list(DEFAULT_RADIAL_MENU_ACTIONS)
 
     @property
     def pet_name_input(self) -> QLineEdit:
@@ -870,6 +1054,11 @@ class SettingsDialog(QWidget):
         if mode_idx >= 0:
             self._sound_quiet_mode_combo.setCurrentIndex(mode_idx)
 
+        # Radial Menu
+        self._populate_radial_list(
+            getattr(config.pet, "radial_menu_actions", DEFAULT_RADIAL_MENU_ACTIONS)
+        )
+
         self._apply_language()
 
     def _on_language_combo_changed(self, _index: int) -> None:
@@ -944,6 +1133,7 @@ class SettingsDialog(QWidget):
                 "always_on_top": bool(self._always_on_top_check.isChecked()),
                 "enable_roaming": bool(self._roaming_check.isChecked()),
                 "auto_start": bool(self._auto_start_check.isChecked()),
+                "radial_menu_actions": self.selected_radial_actions(),
                 "quiet_hours": [
                     self._quiet_start_input.text().strip(),
                     self._quiet_end_input.text().strip(),
@@ -998,6 +1188,11 @@ class SettingsDialog(QWidget):
             return False
         self._error_banner.hide()
         self._saved_banner.hide()
+        radial_count = len(self.selected_radial_actions())
+        if radial_count < 3 or radial_count > 8:
+            self._error_banner.setText(self._t("radial_count_err", count=radial_count))
+            self._error_banner.show()
+            return False
         try:
             new_cfg = self.build_config_from_form()
         except ValidationError as exc:

@@ -23,6 +23,38 @@ ProviderType = Literal[
 LanguageCode = Literal["zh_TW", "en"]
 SkinType = Literal["storybook", "flocked_3d"]
 
+DEFAULT_RADIAL_MENU_ACTIONS: tuple[str, ...] = (
+    "open_chat_input",
+    "screenshot_qa",
+    "start_pomodoro",
+    "feed_pet",
+    "clipboard_group",
+    "nap_or_wake",
+    "open_status_panel",
+    "more_group",
+)
+
+ALL_RADIAL_MENU_ACTIONS: tuple[str, ...] = (
+    "open_chat_input",
+    "screenshot_qa",
+    "start_pomodoro",
+    "feed_pet",
+    "clipboard_group",
+    "nap_or_wake",
+    "open_status_panel",
+    "more_group",
+    "translate_clipboard",
+    "summarize_clipboard",
+    "system_stats",
+    "toggle_skin",
+    "toggle_dnd",
+    "open_settings",
+    "reset_position",
+    "quit",
+)
+
+_RADIAL_ACTION_SET: frozenset[str] = frozenset(ALL_RADIAL_MENU_ACTIONS)
+
 _TIME_HHMM_RE = re.compile(r"^(?:[01]\d|2[0-3]):[0-5]\d\Z")
 
 
@@ -38,6 +70,9 @@ class PetSettings(BaseModel):
     quiet_hours: list[str] = Field(default_factory=lambda: ["00:30", "07:30"])
     language: LanguageCode = "zh_TW"
     auto_start: bool = False
+    radial_menu_actions: list[str] = Field(
+        default_factory=lambda: list(DEFAULT_RADIAL_MENU_ACTIONS)
+    )
 
     @field_validator("quiet_hours")
     @classmethod
@@ -48,6 +83,20 @@ class PetSettings(BaseModel):
             if not _TIME_HHMM_RE.fullmatch(item):
                 raise ValueError(f"Invalid HH:MM quiet_hours entry: {item!r}")
         return list(value)
+
+    @field_validator("radial_menu_actions", mode="before")
+    @classmethod
+    def _validate_radial_menu_actions(cls, value: Any) -> list[str]:
+        if value is None or not isinstance(value, (list, tuple)):
+            return list(DEFAULT_RADIAL_MENU_ACTIONS)
+        cleaned: list[str] = []
+        for raw in value:
+            key = str(raw).strip()
+            if key in _RADIAL_ACTION_SET and key not in cleaned:
+                cleaned.append(key)
+        if len(cleaned) < 3:
+            return list(DEFAULT_RADIAL_MENU_ACTIONS)
+        return cleaned[:8]
 
 
 class LLMSettings(BaseModel):
@@ -211,8 +260,10 @@ def save_config(
 
 
 __all__ = [
+    "ALL_RADIAL_MENU_ACTIONS",
     "AppConfig",
     "AssistantSettings",
+    "DEFAULT_RADIAL_MENU_ACTIONS",
     "LLMSettings",
     "LanguageCode",
     "PetConfig",

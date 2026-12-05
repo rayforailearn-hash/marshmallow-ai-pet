@@ -15,7 +15,7 @@ A Windows desktop AI companion that blends a **practical local desktop assistant
 
 Meet **Marshmallow (棉花糖)**—a fluffy white storybook-style Pomeranian wearing a pastel sky-blue bow. She peacefully roams, naps, and keeps you company on your desktop; whenever you need a hand, she translates or summarizes your clipboard, records and previews Markdown quick notes, manages todos and Pomodoro focus sessions, checks system resources, launches whitelisted apps or URLs, and levels up with unique personality traits as you work together.
 
-> **Current Version**: `v0.3.0` (see [CHANGELOG.md](CHANGELOG.md); 107 automated tests passing)
+> **Current Version**: `v0.3.1` (see [CHANGELOG.md](CHANGELOG.md); 111 automated tests passing)
 
 ---
 
@@ -90,7 +90,7 @@ Meet **Marshmallow (棉花糖)**—a fluffy white storybook-style Pomeranian wea
 | **Left-click & drag** | Move Marshmallow anywhere on screen (clamped to visible monitor bounds) |
 | **Rub cursor back and forth over pet** | Pet Marshmallow (triggers happy animation, particles, soft chime, and stats) |
 | **Drag & drop a local file onto pet** | Safe read-only file Q&A (summarizes `.md`/`.txt`/`.pdf`, explains code, or analyzes images) |
-| **Right-click Marshmallow** | Open the 13-action context menu |
+| **Right-click Marshmallow** | Open / toggle the Floating Orbit Bubble Radial Menu (`Esc` or empty-center click closes) |
 
 ### Global Windows Hotkeys (Configurable)
 | Shortcut | Action |
@@ -99,10 +99,9 @@ Meet **Marshmallow (棉花糖)**—a fluffy white storybook-style Pomeranian wea
 | **`Ctrl+Shift+T`** | Open the Companion Status & Todo Panel |
 | **`Ctrl+Shift+S`** | Trigger screen-region Screenshot Q&A overlay (`Esc` to cancel) |
 
-### Right-Click Menu (13 Actions)
-- **Chat & Quick Tools**: Open Chat Bubble, Screenshot Q&A, Translate Clipboard, Summarize Clipboard, Check System Status
-- **Focus & Care**: Start Pomodoro (uses `default_pomodoro_minutes`), Feed Cookie, Take a Nap, Wake Up
-- **Management**: Status Panel, Toggle Do-Not-Disturb, Reset to Screen Center, Quit Safely
+### Right-Click Floating Orbit Bubble Menu (Customizable 3–8 Slots)
+- **Default 8-Slot Ring**: 6 direct bubbles (`Chat`, `Snip Q&A`, `Pomodoro`, `Feed`, dynamic `Nap / Wake`, `Status`) + 2 outer-arc submenu groups (`Clipboard ▸` → Translate / Summarize; `More ▸` → System Status, Switch Skin, DND, Preferences, Reset Position, Quit).
+- **Corner-Safe & Customizable**: Automatically shifts inside screen bounds when near corners or the taskbar, and lets you pick & reorder 3–8 pinned bubbles in **Preferences → Radial Menu** (`config.yaml`: `pet.radial_menu_actions`).
 
 ### Chat Bubble Quick Actions
 - **4 Quick Buttons**: `Translate Clipboard`, `Summarize Clipboard`, `System Status`, and `Snip Q&A`

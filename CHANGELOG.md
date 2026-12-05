@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-06
+
+### Added
+- **Floating Orbit Bubble Radial Menu (`RadialMenu`)**: Replaced the right-click context list with a cozy frosted-cream floating circular bubble ring (`src/ai_pet/ui/radial_menu.py`) featuring custom crisp vector icons, pastel sky-blue hover glow, click-to-open / click-to-select ergonomics (`Esc` or empty-center click closes), dynamic `Nap / Wake` adaptation, and automatic screen-corner anti-clipping.
+- **Outer-Arc Submenus (`Clipboard ▸` & `More ▸`)**: Clicking a submenu group smoothly fans secondary pastel-blue sub-bubbles along an outer arc while keeping the main ring visible and safely clamped inside `availableGeometry()`.
+- **Customizable Radial Wheel in Preferences**: Added `pet.radial_menu_actions` in `config.yaml` and a dedicated **Radial Menu** 5th tab in `SettingsDialog` allowing users to pin 3–8 preferred actions, reorder them clockwise (Move Up / Move Down), or reset to the 8-slot default with full `zh_TW` / `en` bilingual sync.
+- **Test Coverage**: Expanded automated headless test suite to **111 passing tests** including `tests/test_radial_menu.py`.
+
 ## [0.3.0] - 2026-12-05
 
 ### Added

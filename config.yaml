@@ -8,6 +8,15 @@ pet:
   quiet_hours: ["00:30", "07:30"]
   language: "zh_TW"               # zh_TW | en
   auto_start: false               # 是否於 Windows 開機登入時自動啟動
+  radial_menu_actions:            # 右鍵懸浮泡泡轉盤自訂項目（3～8 格，可於偏好設定調整）
+    - "open_chat_input"
+    - "screenshot_qa"
+    - "start_pomodoro"
+    - "feed_pet"
+    - "clipboard_group"
+    - "nap_or_wake"
+    - "open_status_panel"
+    - "more_group"
 
 llm:
   provider: "deepseek"            # gemini | deepseek | openai | alibaba | ollama | openai_compatible
