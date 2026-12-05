@@ -443,8 +443,8 @@ def test_fullscreen_monitor_and_hotkey_manager_unit(qapp: QApplication) -> None:
     )
     try:
         res = hm.register_all()
-        assert res == {"chat": True, "todo": True}
-        assert len(registered_ids) == 2
+        assert res == {"chat": True, "todo": True, "screenshot": True}
+        assert len(registered_ids) == 3
 
         assert hm.handle_hotkey_id(HotkeyManager._CHAT_ID) is True
         assert hm.handle_hotkey_id(HotkeyManager._TODO_ID) is True

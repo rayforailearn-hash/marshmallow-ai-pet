@@ -520,6 +520,23 @@ class SpriteRenderer:
             anchor=anchor,
         )
 
+    def reload_sprites(self, sprites_dir: str | Path) -> None:
+        """Hot-swap the sprite pack directory (e.g., skin switching) while preserving state."""
+        prev_state = self._current_state
+        prev_facing = self._facing_right
+        self._sprites_dir = Path(sprites_dir)
+        self._states.clear()
+        self._fallback_states.clear()
+        self._global_fallback = False
+        self._load_all_sprites()
+        self._current_state = self._resolve_sprite_state(prev_state)
+        self._facing_right = prev_facing
+        self._frame_index = 0
+
+    @property
+    def sprites_dir(self) -> Path:
+        return self._sprites_dir
+
     @property
     def available_states(self) -> list[str]:
         return list(self._states.keys())

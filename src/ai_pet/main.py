@@ -30,6 +30,7 @@ from ai_pet.core.event_bus import (
     LanguageChangedPayload,
     MuteChangedPayload,
     SettingsSavedPayload,
+    SkinChangedPayload,
     TogglePayload,
     VolumePayload,
 )
@@ -62,6 +63,7 @@ from ai_pet.ui.chat_bubble import ChatBubble
 from ai_pet.ui.fullscreen_monitor import FullscreenMonitor
 from ai_pet.ui.hotkey_manager import HotkeyManager
 from ai_pet.ui.pet_window import PetWindow
+from ai_pet.ui.screenshot_overlay import ScreenshotOverlay
 from ai_pet.ui.settings_dialog import SettingsDialog
 from ai_pet.ui.sound_manager import SoundManager
 from ai_pet.ui.sprite_renderer import SpriteRenderer
@@ -101,6 +103,7 @@ class AppComponents:
     fullscreen_monitor: FullscreenMonitor
     hotkey_manager: HotkeyManager
     startup_manager: StartupManager
+    screenshot_overlay: ScreenshotOverlay
     config_path: Path | None = None
     _unsubscribers: list[Callable[[], None]] = field(default_factory=list)
     tick_task: asyncio.Task[None] | None = None
@@ -111,6 +114,7 @@ class AppComponents:
     sound_muted: bool = False
     sound_volume: float = 0.7
     ui_language: str = "zh_TW"
+    pet_skin: str = "storybook"
     quit_requested: bool = False
     tick_count: int = 0
     _shutdown_done: bool = False
@@ -119,13 +123,16 @@ class AppComponents:
     _start_scheduler: bool = True
 
 
-def _resolve_sprites_dir() -> Path:
-    cwd_sprites = Path("assets/sprites")
+def _resolve_sprites_dir(skin: str = "storybook") -> Path:
+    folder = "sprites_flocked" if str(skin).strip().lower() == "flocked_3d" else "sprites"
+    cwd_sprites = Path("assets") / folder
     if cwd_sprites.is_dir():
         return cwd_sprites
-    repo_sprites = Path(__file__).resolve().parents[2] / "assets" / "sprites"
+    repo_sprites = Path(__file__).resolve().parents[2] / "assets" / folder
     if repo_sprites.is_dir():
         return repo_sprites
+    if folder != "sprites":
+        return _resolve_sprites_dir("storybook")
     return cwd_sprites
 
 
@@ -237,6 +244,11 @@ def shutdown_components(
 
     with contextlib.suppress(RuntimeError, TypeError):
         components.window.position_changed.disconnect(components.chat_bubble.reposition_near)
+
+    try:
+        components.screenshot_overlay.cleanup()
+    except Exception:
+        logger.exception("Error during ScreenshotOverlay cleanup")
 
     try:
         components.hotkey_manager.cleanup()
@@ -361,6 +373,9 @@ def create_app_components(
     )
     raw_lang = settings_repo.get("ui_language", resolved_config.pet.language) or resolved_config.pet.language
     initial_language = "en" if str(raw_lang).strip().lower().startswith("en") else "zh_TW"
+    raw_skin = settings_repo.get("pet_skin", getattr(resolved_config.pet, "skin", "storybook")) or "storybook"
+    initial_skin = "flocked_3d" if str(raw_skin).strip().lower() == "flocked_3d" else "storybook"
+    resolved_config.pet.skin = initial_skin  # type: ignore[assignment]
 
     # Core engines
     fsm = BehaviorFSM(
@@ -436,7 +451,7 @@ def create_app_components(
 
     # Desktop UI widgets, sound manager, fullscreen monitor & global hotkeys
     renderer = SpriteRenderer(
-        sprites_dir=_resolve_sprites_dir(),
+        sprites_dir=_resolve_sprites_dir(initial_skin),
         scale=resolved_config.pet.scale,
     )
     window = PetWindow(event_bus, renderer, resolved_config)
@@ -444,6 +459,7 @@ def create_app_components(
     chat_bubble = ChatBubble(event_bus, resolved_config)
     status_panel = StatusPanel(event_bus, resolved_config)
     settings_dialog = SettingsDialog(event_bus, resolved_config)
+    screenshot_overlay = ScreenshotOverlay(event_bus, language=initial_language)
     sound_manager = SoundManager(
         event_bus,
         resolved_config,
@@ -462,6 +478,7 @@ def create_app_components(
         enabled=resolved_config.assistant.hotkeys_enabled,
         hotkey_chat=resolved_config.assistant.hotkey_chat,
         hotkey_todo=resolved_config.assistant.hotkey_todo,
+        hotkey_screenshot=resolved_config.assistant.hotkey_screenshot,
         register_fn=hotkey_register_fn,
         unregister_fn=hotkey_unregister_fn,
     )
@@ -487,6 +504,7 @@ def create_app_components(
     nurturing.set_language(initial_language)
     scheduler.set_language(initial_language)
     status_panel.set_language(initial_language)
+    status_panel.set_skin(initial_skin)
     settings_dialog.set_language(initial_language)
     chat_bubble.set_language(initial_language)
     tray.set_language(initial_language)
@@ -519,6 +537,7 @@ def create_app_components(
         fullscreen_monitor=fullscreen_monitor,
         hotkey_manager=hotkey_manager,
         startup_manager=resolved_startup_manager,
+        screenshot_overlay=screenshot_overlay,
         config_path=resolved_config_path,
         _unsubscribers=unsubscribers,
         dnd_enabled=initial_dnd,
@@ -527,6 +546,7 @@ def create_app_components(
         sound_muted=initial_muted,
         sound_volume=initial_volume,
         ui_language=initial_language,
+        pet_skin=initial_skin,
         _owns_loop=owns_loop,
         _start_scheduler=start_scheduler,
     )
@@ -680,7 +700,10 @@ def create_app_components(
             enabled=new_cfg.assistant.hotkeys_enabled,
             hotkey_chat=new_cfg.assistant.hotkey_chat,
             hotkey_todo=new_cfg.assistant.hotkey_todo,
+            hotkey_screenshot=new_cfg.assistant.hotkey_screenshot,
         )
+        if components.pet_skin != new_cfg.pet.skin:
+            await _apply_skin(new_cfg.pet.skin)
         if components.ui_language != new_cfg.pet.language:
             components.ui_language = new_cfg.pet.language
             settings_repo.set("ui_language", new_cfg.pet.language)
@@ -696,6 +719,28 @@ def create_app_components(
                 VolumePayload(volume=new_cfg.sound.volume),
             )
         await _sync_effective_dnd()
+
+    async def _apply_skin(raw_skin_value: str) -> None:
+        next_skin = "flocked_3d" if str(raw_skin_value).strip().lower() == "flocked_3d" else "storybook"
+        components.pet_skin = next_skin
+        components.config.pet.skin = next_skin  # type: ignore[assignment]
+        settings_repo.set("pet_skin", next_skin)
+        renderer.reload_sprites(_resolve_sprites_dir(next_skin))
+        await event_bus.publish(
+            EventName.SKIN_CHANGED,
+            SkinChangedPayload(skin=next_skin),
+        )
+
+    async def _on_set_skin(payload: Any) -> None:
+        if isinstance(payload, SkinChangedPayload):
+            raw = payload.skin
+        elif isinstance(payload, str):
+            raw = payload
+        elif hasattr(payload, "skin"):
+            raw = str(getattr(payload, "skin", "storybook"))
+        else:
+            return
+        await _apply_skin(raw)
 
     async def _on_set_language(payload: Any) -> None:
         if isinstance(payload, LanguageChangedPayload):
@@ -730,6 +775,7 @@ def create_app_components(
             event_bus.subscribe(EventName.TOGGLE_MUTE, _on_toggle_mute),
             event_bus.subscribe(EventName.SET_VOLUME, _on_set_volume),
             event_bus.subscribe(EventName.SET_LANGUAGE, _on_set_language),
+            event_bus.subscribe(EventName.SET_SKIN, _on_set_skin),
             event_bus.subscribe(EventName.SETTINGS_SAVED, _on_settings_saved),
             event_bus.subscribe(EventName.APP_QUIT_REQUESTED, _on_app_quit_requested),
         ]
@@ -762,6 +808,7 @@ async def _run_app_lifecycle(
     components.fullscreen_monitor.start()
     components.hotkey_manager.register_all()
     await components.nurturing.emit_stats()
+    await components.nurturing.emit_daily_summary()
     await components.scheduler.emit_todos()
     await components.memory.emit_memories(components.event_bus)
     await components.event_bus.publish(

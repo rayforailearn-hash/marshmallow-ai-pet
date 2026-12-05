@@ -84,6 +84,14 @@ class EventName(StrEnum):
     SET_LANGUAGE = "set_language"
     LANGUAGE_CHANGED = "language_changed"
 
+    # v0.3 Skins, Milestones, Daily Streak, Drag-Drop Files & Screenshot Q&A
+    SET_SKIN = "set_skin"
+    SKIN_CHANGED = "skin_changed"
+    DAILY_SUMMARY_UPDATED = "daily_summary_updated"
+    FILE_DROPPED = "file_dropped"
+    REQUEST_SCREENSHOT = "request_screenshot"
+    SCREENSHOT_CAPTURED = "screenshot_captured"
+
 
 @dataclass(frozen=True, slots=True)
 class StateChangedPayload:
@@ -201,6 +209,9 @@ class StatsUpdatedPayload:
     xp_delta: int = 0
     mood_delta: int = 0
     energy_delta: int = 0
+    title_zh: str = ""
+    title_en: str = ""
+    badges: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -377,6 +388,43 @@ class LanguageChangedPayload:
     language: str
 
 
+@dataclass(frozen=True, slots=True)
+class SkinChangedPayload:
+    """Payload carrying active pet visual skin (`'storybook'` or `'flocked_3d'`)."""
+
+    skin: str
+
+
+@dataclass(frozen=True, slots=True)
+class DailySummaryPayload:
+    """Payload carrying today's companion focus summary and active streak days."""
+
+    date_str: str = ""
+    today_pomodoros: int = 0
+    today_focus_minutes: int = 0
+    today_interactions: int = 0
+    streak_days: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class FileDroppedPayload:
+    """Payload emitted when the user drags & drops a local file onto the pet window."""
+
+    file_path: str
+    prompt: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class ScreenshotCapturedPayload:
+    """Payload carrying a user-selected screen region PNG for multimodal Q&A."""
+
+    image_bytes: bytes
+    mime_type: str = "image/png"
+    width: int = 0
+    height: int = 0
+    prompt: str = ""
+
+
 def _normalize_event_name(event_name: EventName | str) -> str:
     if isinstance(event_name, EventName):
         return event_name.value
@@ -526,12 +574,14 @@ __all__ = [
     "AddMemoryPayload",
     "AlertPayload",
     "CreateTodoPayload",
+    "DailySummaryPayload",
     "DeleteMemoryPayload",
     "DndChangedPayload",
     "EventBus",
     "EventHandler",
     "EventName",
     "FeedPetPayload",
+    "FileDroppedPayload",
     "FullscreenChangedPayload",
     "LanguageChangedPayload",
     "LevelUpPayload",
@@ -547,8 +597,10 @@ __all__ = [
     "RequestNotesPayload",
     "RequestStatePayload",
     "RoamStepPayload",
+    "ScreenshotCapturedPayload",
     "SettingsSavedPayload",
     "ShowReplyPayload",
+    "SkinChangedPayload",
     "SnoozeTodoPayload",
     "StateChangedPayload",
     "StatsUpdatedPayload",

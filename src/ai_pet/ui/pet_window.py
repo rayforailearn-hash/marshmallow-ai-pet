@@ -12,6 +12,8 @@ from PySide6.QtGui import (
     QAction,
     QCloseEvent,
     QContextMenuEvent,
+    QDragEnterEvent,
+    QDropEvent,
     QGuiApplication,
     QHideEvent,
     QMouseEvent,
@@ -31,6 +33,7 @@ from ai_pet.core.event_bus import (
     EventBus,
     EventName,
     FeedPetPayload,
+    FileDroppedPayload,
     LanguageChangedPayload,
     PetInteractionPayload,
     PetPettedPayload,
@@ -44,6 +47,7 @@ from ai_pet.core.event_bus import (
 _CONTEXT_MENU_I18N: dict[str, dict[str, str]] = {
     "zh_TW": {
         "open_chat_input": "開啟對話氣泡",
+        "screenshot_qa": "截圖問答",
         "translate_clipboard": "翻譯剪貼簿",
         "summarize_clipboard": "摘要剪貼簿",
         "system_stats": "查詢系統狀態",
@@ -62,6 +66,7 @@ _CONTEXT_MENU_I18N: dict[str, dict[str, str]] = {
     },
     "en": {
         "open_chat_input": "Open Chat Bubble",
+        "screenshot_qa": "Screenshot Q&A",
         "translate_clipboard": "Translate Clipboard",
         "summarize_clipboard": "Summarize Clipboard",
         "system_stats": "Check System Status",
@@ -209,6 +214,7 @@ class PetWindow(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
         self.setMouseTracking(True)
+        self.setAcceptDrops(True)
         self.setWindowTitle(config.pet.name)
 
         self.setFixedSize(self._renderer.frame_size())
@@ -261,6 +267,7 @@ class PetWindow(QWidget):
             self._event_bus.subscribe(EventName.SHOW_REPLY, self._on_show_reply),
             self._event_bus.subscribe(EventName.FEED_PET, self._on_feed_pet),
             self._event_bus.subscribe(EventName.LANGUAGE_CHANGED, self._on_language_changed),
+            self._event_bus.subscribe(EventName.SKIN_CHANGED, self._on_skin_changed),
         ]
 
         self._update_window_mask()
@@ -499,6 +506,7 @@ class PetWindow(QWidget):
 
         action_specs: list[tuple[str, str, EventName, Any]] = [
             ("open_chat_input", strings["open_chat_input"], EventName.OPEN_CHAT_INPUT, None),
+            ("screenshot_qa", strings["screenshot_qa"], EventName.REQUEST_SCREENSHOT, None),
             (
                 "translate_clipboard",
                 strings["translate_clipboard"],
@@ -546,7 +554,7 @@ class PetWindow(QWidget):
         ]
 
         for idx, (key, label, event_name, payload) in enumerate(action_specs):
-            if idx in (4, 8, 11):
+            if idx in (5, 9, 12):
                 menu.addSeparator()
             action = QAction(label, menu)
             action.setObjectName(key)
@@ -694,6 +702,21 @@ class PetWindow(QWidget):
             return
         self.set_language(raw)
 
+    def refresh_sprites(self) -> None:
+        """Resize/re-mask/repaint after `SpriteRenderer.reload_sprites()` switches skins."""
+        if self._cleaned_up:
+            return
+        new_size = self._renderer.frame_size()
+        if new_size != self.size():
+            self.setFixedSize(new_size)
+        self._sync_anim_timer()
+        self._rebuild_transformed_pixmap()
+        self._update_window_mask()
+        self.update()
+
+    def _on_skin_changed(self, _payload: Any) -> None:
+        self.refresh_sprites()
+
     # ------------------------------------------------------------------
     # Qt event overrides
     # ------------------------------------------------------------------
@@ -800,6 +823,30 @@ class PetWindow(QWidget):
             return
 
         super().mouseDoubleClickEvent(event)
+
+    def dragEnterEvent(self, event: QDragEnterEvent) -> None:
+        mime = event.mimeData()
+        if mime is not None and mime.hasUrls():
+            for url in mime.urls():
+                if url.isLocalFile() and url.toLocalFile():
+                    event.acceptProposedAction()
+                    return
+        event.ignore()
+
+    def dropEvent(self, event: QDropEvent) -> None:
+        mime = event.mimeData()
+        if mime is not None and mime.hasUrls():
+            for url in mime.urls():
+                if url.isLocalFile():
+                    local_path = url.toLocalFile()
+                    if local_path:
+                        self._event_bus.emit_nowait(
+                            EventName.FILE_DROPPED,
+                            FileDroppedPayload(file_path=local_path),
+                        )
+                        event.acceptProposedAction()
+                        return
+        event.ignore()
 
     def moveEvent(self, event: QMoveEvent) -> None:
         super().moveEvent(event)

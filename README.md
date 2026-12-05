@@ -15,7 +15,7 @@ A Windows desktop AI companion that blends a **practical local desktop assistant
 
 Meet **Marshmallow (棉花糖)**—a fluffy white storybook-style Pomeranian wearing a pastel sky-blue bow. She peacefully roams, naps, and keeps you company on your desktop; whenever you need a hand, she translates or summarizes your clipboard, records and previews Markdown quick notes, manages todos and Pomodoro focus sessions, checks system resources, launches whitelisted apps or URLs, and levels up with unique personality traits as you work together.
 
-> **Current Version**: `v0.2.1` (see [CHANGELOG.md](CHANGELOG.md); 97 automated tests passing)
+> **Current Version**: `v0.3.0` (see [CHANGELOG.md](CHANGELOG.md); 107 automated tests passing)
 
 ---
 
@@ -38,8 +38,14 @@ Meet **Marshmallow (棉花糖)**—a fluffy white storybook-style Pomeranian wea
 
 ### 1. Cozy Desktop Pet & Multi-Layered Feedback
 - **Frameless, Transparent, Always-on-Top Window**: Powered by PySide6 (Qt6) + `qasync` with pixel-accurate alpha hit-testing (transparent areas never block underlying apps), multi-monitor boundary clamping, and Windows system tray integration.
-- **10-State, 33-Frame Transparent Sprite Animations** (`128×128` RGBA PNGs in `assets/sprites/manifest.json`):
-  `idle`, `walk`, `happy`, `thinking`, `working`, `studying` (wearing round glasses sitting at a study desk reading a book throughout Pomodoro sessions), `sleeping`, `tired`, `alert`, and `eating` (munching cookies).
+- **Dual Switchable Pet Skins — 10 States, 33 Frames Each** (`128×128` RGBA PNGs):
+  - **Storybook Watercolor (`assets/sprites/`)** & **3D Flocked Figurine (`assets/sprites_flocked/`)** — switch live with one click in `StatusPanel` (`🎨 Storybook` ↔ `🧸 3D Flocked`) or `SettingsDialog` (persisted in SQLite).
+  - States: `idle`, `walk`, `happy`, `thinking`, `working`, `studying` (round glasses reading at a desk during Pomodoros), `sleeping`, `tired`, `alert`, and `eating` (munching cookies/biscuits).
+- **Drag-and-Drop File Q&A & Screen-Region Multimodal Screenshot Q&A**:
+  - **Drag & Drop Files** (`.md`, `.txt`, `.py`, `.json`, `.pdf`, `.png`/`.jpg`/`.webp`) directly onto Marshmallow for safe read-only summarization, code explanation, or image analysis (never executes dropped files).
+  - **Screenshot Q&A (`Ctrl+Shift+S`, context menu, or Chat Bubble `Snip Q&A`)**: Privacy-first user-triggered region snipping (`Esc` to cancel) sent via PydanticAI `BinaryContent` to vision-capable models (with graceful guidance on text-only models).
+- **Milestones, Badges & Daily Companion Streak**:
+  - 5 bilingual level milestone titles (`Fluffy Cloud Pup` → `Legendary Marshmallow Master`), unlockable personality badges (`Coder`, `Scholar`, `Organizer`, `Bestie`, `Veteran`), and a daily summary bar tracking today's focus minutes, completed Pomodoros, interactions, and consecutive active streak days.
 - **In-Canvas Micro-Animations & Click-Through Particles**: Structured AI `action` hints and feeding interactions drive `nod`, `bounce`, `cheer`, `yawn`, `sweat`, and `eat` micro-animations paired with a click-through `ParticleOverlay` (hearts, sparkles, golden cookie crumbs, sweat drops, and `Zzz`) without jittering the chat bubble.
 - **6 Lightweight CC0 Sound Effects** (`assets/sounds/manifest.json`, ~353 KB total):
   - `pet`, `feed`, `pomodoro_start`, `pomodoro_done`, `reminder`, and `level_up`.
@@ -83,21 +89,23 @@ Meet **Marshmallow (棉花糖)**—a fluffy white storybook-style Pomeranian wea
 | **Double-click Marshmallow** | Open the Companion Status Panel |
 | **Left-click & drag** | Move Marshmallow anywhere on screen (clamped to visible monitor bounds) |
 | **Rub cursor back and forth over pet** | Pet Marshmallow (triggers happy animation, particles, soft chime, and stats) |
-| **Right-click Marshmallow** | Open the 12-action context menu |
+| **Drag & drop a local file onto pet** | Safe read-only file Q&A (summarizes `.md`/`.txt`/`.pdf`, explains code, or analyzes images) |
+| **Right-click Marshmallow** | Open the 13-action context menu |
 
 ### Global Windows Hotkeys (Configurable)
 | Shortcut | Action |
 | :--- | :--- |
 | **`Ctrl+Shift+Space`** | Wake up the floating AI chat bubble from any window |
 | **`Ctrl+Shift+T`** | Open the Companion Status & Todo Panel |
+| **`Ctrl+Shift+S`** | Trigger screen-region Screenshot Q&A overlay (`Esc` to cancel) |
 
-### Right-Click Menu (12 Actions)
-- **Chat & Quick Tools**: Open Chat Bubble, Translate Clipboard, Summarize Clipboard, Check System Status
+### Right-Click Menu (13 Actions)
+- **Chat & Quick Tools**: Open Chat Bubble, Screenshot Q&A, Translate Clipboard, Summarize Clipboard, Check System Status
 - **Focus & Care**: Start Pomodoro (uses `default_pomodoro_minutes`), Feed Cookie, Take a Nap, Wake Up
 - **Management**: Status Panel, Toggle Do-Not-Disturb, Reset to Screen Center, Quit Safely
 
 ### Chat Bubble Quick Actions
-- **3 Quick Buttons**: `Translate Clipboard`, `Summarize Clipboard`, and `System Status`
+- **4 Quick Buttons**: `Translate Clipboard`, `Summarize Clipboard`, `System Status`, and `Snip Q&A`
 - **Reminder / Pomodoro Action Bar**: Click **`Complete`** or **`Snooze`** directly on due alerts (snoozed Pomodoros convert to standard reminders so focus XP is never double-awarded)
 
 ### System Tray (`MarshmallowTray`)

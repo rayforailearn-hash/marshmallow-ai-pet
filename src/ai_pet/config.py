@@ -21,6 +21,7 @@ ProviderType = Literal[
 ]
 
 LanguageCode = Literal["zh_TW", "en"]
+SkinType = Literal["storybook", "flocked_3d"]
 
 _TIME_HHMM_RE = re.compile(r"^(?:[01]\d|2[0-3]):[0-5]\d\Z")
 
@@ -30,6 +31,7 @@ class PetSettings(BaseModel):
 
     name: str = Field(default="棉花糖", min_length=1, max_length=64)
     species: str = Field(default="pomeranian", min_length=1, max_length=64)
+    skin: SkinType = "storybook"
     scale: float = Field(default=1.0, ge=0.25, le=4.0)
     always_on_top: bool = True
     enable_roaming: bool = True
@@ -83,6 +85,7 @@ class AssistantSettings(BaseModel):
     hotkeys_enabled: bool = True
     hotkey_chat: str = Field(default="Ctrl+Shift+Space", max_length=64)
     hotkey_todo: str = Field(default="Ctrl+Shift+T", max_length=64)
+    hotkey_screenshot: str = Field(default="Ctrl+Shift+S", max_length=64)
     proactive_care_enabled: bool = True
     system_health_interval_seconds: int = Field(default=60, ge=10, le=3600)
     system_cpu_threshold: float = Field(default=90.0, ge=50.0, le=100.0)
@@ -216,6 +219,7 @@ __all__ = [
     "PetSettings",
     "ProviderType",
     "QuietHoursSoundMode",
+    "SkinType",
     "SoundSettings",
     "is_api_key_configured",
     "load_config",

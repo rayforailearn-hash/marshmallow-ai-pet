@@ -6,12 +6,13 @@ This module is strictly headless and must NEVER import PySide6 or any GUI librar
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 import logging
 import math
 from typing import Any
 
 from ai_pet.core.event_bus import (
+    DailySummaryPayload,
     EventBus,
     EventName,
     FeedPetPayload,
@@ -60,6 +61,35 @@ _SNACK_LABELS_EN: dict[str, str] = {
 def xp_for_next_level(level: int) -> int:
     """XP threshold required to advance from `level` to `level + 1` (SDD §4.2)."""
     return math.floor(100 * (max(1, level) ** 1.3))
+
+
+def compute_milestones(profile: PetProfile) -> tuple[str, str, tuple[str, ...]]:
+    """Compute bilingual milestone title and earned trait/affinity badges for `profile`."""
+    level = max(1, int(profile.level))
+    if level >= 12:
+        title_zh, title_en = "傳說棉花糖大師", "Legendary Marshmallow Master"
+    elif level >= 8:
+        title_zh, title_en = "全能毛球小幫手", "All-Round Fluffy Pro"
+    elif level >= 5:
+        title_zh, title_en = "貼心書桌守護者", "Loyal Desk Guardian"
+    elif level >= 3:
+        title_zh, title_en = "桌邊元氣跟班", "Cheerful Desk Buddy"
+    else:
+        title_zh, title_en = "軟綿小奶球", "Fluffy Cloud Pup"
+
+    badges: list[str] = []
+    if profile.trait_coder >= 3:
+        badges.append("coder")
+    if profile.trait_scholar >= 3:
+        badges.append("scholar")
+    if profile.trait_organizer >= 3:
+        badges.append("organizer")
+    if profile.affinity >= 30:
+        badges.append("affinity")
+    if level >= 5:
+        badges.append("veteran")
+
+    return title_zh, title_en, tuple(badges)
 
 
 def _now() -> datetime:
@@ -260,6 +290,7 @@ class NurturingEngine:
             mood_delta=mood_delta,
             energy_delta=energy_delta,
         )
+        await self.emit_daily_summary()
 
     def apply_offline_decay(self, now: datetime | None = None) -> PetProfile:
         """Apply elapsed 30-minute decay ticks since `last_tick_at` with floor protection.
@@ -556,7 +587,7 @@ class NurturingEngine:
             affinity_gain = max(2, round(8 * ratio))
             organizer_bonus = 1
 
-        detail = title.strip() if title.strip() else f"{minutes}m"
+        detail = f"{minutes}m:{title.strip()}" if title.strip() else f"{minutes}m"
         leveled_up, xp_delta, mood_delta, energy_delta = self._apply_deltas_and_persist(
             event_type="pomodoro",
             detail=detail,
@@ -583,6 +614,7 @@ class NurturingEngine:
     ) -> None:
         """Publish the latest pet stats snapshot on EventBus."""
         p = self._profile
+        title_zh, title_en, badges = compute_milestones(p)
         await self._event_bus.publish(
             EventName.STATS_UPDATED,
             StatsUpdatedPayload(
@@ -599,8 +631,24 @@ class NurturingEngine:
                 xp_delta=xp_delta,
                 mood_delta=mood_delta,
                 energy_delta=energy_delta,
+                title_zh=title_zh,
+                title_en=title_en,
+                badges=badges,
             ),
         )
+
+    async def emit_daily_summary(self, today: date | None = None) -> DailySummaryPayload:
+        """Compute and publish today's companion metrics and streak on EventBus."""
+        summary = self._activity_repo.get_daily_summary(today=today)
+        payload = DailySummaryPayload(
+            date_str=summary.date_str,
+            today_focus_minutes=summary.today_focus_minutes,
+            today_pomodoros=summary.today_pomodoros,
+            today_interactions=summary.today_interactions,
+            streak_days=summary.streak_days,
+        )
+        await self._event_bus.publish(EventName.DAILY_SUMMARY_UPDATED, payload)
+        return payload
 
     def register_handlers(self) -> list[Callable[[], None]]:
         """Subscribe nurturing handlers on EventBus and return unsubscribe callbacks."""
@@ -643,6 +691,7 @@ class NurturingEngine:
 
         async def _on_open_status_panel(_payload: Any) -> None:
             await self.emit_stats()
+            await self.emit_daily_summary()
 
         def _on_language_changed(payload: Any) -> None:
             if isinstance(payload, LanguageChangedPayload):
@@ -663,5 +712,6 @@ class NurturingEngine:
 
 __all__ = [
     "NurturingEngine",
+    "compute_milestones",
     "xp_for_next_level",
 ]

@@ -8,7 +8,7 @@ from datetime import datetime
 import logging
 from typing import Any
 
-from pydantic_ai import Agent, RunContext, Tool, UsageLimits
+from pydantic_ai import Agent, BinaryContent, RunContext, Tool, UsageLimits
 from pydantic_ai.exceptions import UsageLimitExceeded
 from pydantic_ai.models import Model
 from pydantic_ai.settings import ModelSettings
@@ -21,10 +21,13 @@ from ai_pet.config import AppConfig
 from ai_pet.core.event_bus import (
     EventBus,
     EventName,
+    FileDroppedPayload,
     RequestStatePayload,
+    ScreenshotCapturedPayload,
     ShowReplyPayload,
     UserMessagePayload,
 )
+from ai_pet.core.file_reader import FileReadError, read_dropped_file
 from ai_pet.core.fsm import PetState
 from ai_pet.tools.base import BaseTool, ToolRegistry
 
@@ -481,6 +484,362 @@ class AgentOrchestrator:
             )
             return reply
 
+    def _is_english(self) -> bool:
+        return str(getattr(self._config.pet, "language", "zh_TW")).strip().lower().startswith("en")
+
+    @staticmethod
+    def _is_non_vision_error(exc: Exception) -> bool:
+        msg = f"{type(exc).__name__}: {exc}".lower()
+        markers = (
+            "vision",
+            "multimodal",
+            "image_url",
+            "binarycontent",
+            "does not support image",
+            "not support image",
+            "images are not supported",
+            "unsupported media",
+            "unsupported content",
+            "invalid content type",
+            "cannot process image",
+        )
+        return any(m in msg for m in markers)
+
+    def _non_vision_fallback_reply(self) -> PetReply:
+        pet_name = self._config.pet.name
+        model_name = self._config.llm.model
+        if self._is_english():
+            msg = (
+                f"Oops! The current model ({model_name}) does not support image input. "
+                f"Please switch to a vision-capable model (such as Gemini gemini-2.5-flash or OpenAI gpt-4o-mini) "
+                f"in Settings so {pet_name} can read screenshots and images!"
+            )
+        else:
+            msg = (
+                f"嗚哇…目前設定的模型（{model_name}）不支援圖片／視覺輸入喔！"
+                f"請到「設定 → AI 模型」切換成支援視覺的模型（例如 Gemini gemini-2.5-flash 或 OpenAI gpt-4o-mini），"
+                f"{pet_name}就能幫你看懂截圖與圖片了！"
+            )
+        return PetReply(reply=msg, emotion="curious", action="sweat")
+
+    def _file_error_reply(self, exc: FileReadError) -> PetReply:
+        pet_name = self._config.pet.name
+        is_en = self._is_english()
+        if exc.code == "unsupported":
+            msg = (
+                f"Hmm~ {pet_name} can't safely read this file type yet ({exc}). "
+                "Try dropping .md, .txt, .py, .json, .pdf, or an image!"
+                if is_en
+                else f"咦？{pet_name}暫時不支援讀取這種檔案格式喔（{exc}）。可以拖入 .md、.txt、.py、.json、.pdf 或圖片檔！"
+            )
+        elif exc.code == "too_large":
+            msg = (
+                f"Whoa, that file is a bit too big for {pet_name} to carry! Please try a smaller file or use Screenshot Q&A."
+                if is_en
+                else f"哇，這個檔案太大了，{pet_name}搬不動啦！可以試試較小的檔案，或改用「截圖問答」喔！"
+            )
+        elif exc.code == "pdf_no_text":
+            msg = (
+                f"{pet_name} couldn't find extractable text in that PDF (it may be scanned or compressed). "
+                "Try using Screenshot Q&A (Ctrl+Shift+S) on the page instead!"
+                if is_en
+                else f"{pet_name}從這份 PDF 裡讀不到純文字（可能是掃描檔或壓縮格式），建議直接用「截圖問答（Ctrl+Shift+S）」框選頁面讓我幫你看！"
+            )
+        elif exc.code == "empty":
+            msg = (
+                f"This file looks empty—nothing for {pet_name} to read!"
+                if is_en
+                else f"這個檔案好像是空的，裡面沒有文字可以讀喔！"
+            )
+        else:
+            msg = (
+                f"Sorry, {pet_name} couldn't read that file: {exc}"
+                if is_en
+                else f"嗚…{pet_name}沒辦法讀取這個檔案：{exc}"
+            )
+        return PetReply(reply=msg, emotion="curious", action="sweat")
+
+    async def _run_multimodal_query(
+        self,
+        *,
+        prompt_text: str,
+        image_bytes: bytes,
+        mime_type: str,
+        user_log_text: str,
+        traits: tuple[str, ...],
+        detail: str,
+    ) -> PetReply:
+        """Run a vision-enabled PydanticAI query with graceful non-vision & offline fallbacks."""
+        async with self._run_lock:
+            await self._event_bus.publish(EventName.AI_THINKING, None)
+            await self._event_bus.publish(
+                EventName.REQUEST_STATE,
+                RequestStatePayload(
+                    state=PetState.THINKING.value,
+                    reason=detail,
+                ),
+            )
+
+            deps = self._build_deps(quick_action=detail)
+            agent = self._ensure_agent()
+            degraded = False
+            reply: PetReply
+
+            if agent is None:
+                degraded = True
+                reply = self._offline_reply("no_model")
+            else:
+                try:
+                    history = self._memory_manager.build_message_history()
+                except Exception:
+                    logger.exception("Failed to read conversation history")
+                    history = []
+
+                user_input: list[Any] = [
+                    prompt_text,
+                    BinaryContent(data=image_bytes, media_type=mime_type or "image/png"),
+                ]
+                try:
+                    run_result = await asyncio.wait_for(
+                        agent.run(
+                            user_input,
+                            deps=deps,
+                            message_history=history or None,
+                            usage_limits=UsageLimits(request_limit=4),
+                        ),
+                        timeout=float(self._config.llm.timeout_seconds),
+                    )
+                    reply = self._coerce_reply(run_result.output)
+                except (TimeoutError, asyncio.TimeoutError):
+                    degraded = True
+                    reply = self._offline_reply("timeout")
+                except UsageLimitExceeded:
+                    degraded = True
+                    reply = self._offline_reply("usage_limit")
+                except Exception as exc:
+                    degraded = True
+                    if self._is_non_vision_error(exc):
+                        logger.warning("Current model rejected multimodal image input: %s", exc)
+                        reply = self._non_vision_fallback_reply()
+                    else:
+                        logger.exception("Multimodal LLM run failed")
+                        reply = self._offline_reply("error", exc=exc)
+
+            xp_delta = 0
+            if not degraded:
+                try:
+                    self._memory_manager.save_turn(user_log_text, reply, tool_calls=deps.used_tools)
+                    if reply.memory_candidate:
+                        self._memory_manager.save_memory(reply.memory_candidate)
+                except Exception:
+                    logger.exception("Failed to persist multimodal conversation turn")
+
+                try:
+                    merged_traits = list(dict.fromkeys([*traits, *deps.used_traits]))
+                    _, xp_delta = await self._nurturing_engine.apply_tool_reward(
+                        traits=merged_traits,
+                        detail=detail,
+                    )
+                except Exception:
+                    logger.exception("Failed to apply multimodal nurturing reward")
+                    xp_delta = 0
+
+            await self._finish_state_for_reply(reply)
+            await self._event_bus.publish(
+                EventName.SHOW_REPLY,
+                ShowReplyPayload(
+                    reply=reply.reply,
+                    emotion=reply.emotion,
+                    action=reply.action,
+                    xp_delta=xp_delta,
+                ),
+            )
+            return reply
+
+    async def handle_file_dropped(self, file_path: str) -> PetReply:
+        """Read a user-dropped local file safely and summarize/explain it."""
+        try:
+            doc = read_dropped_file(file_path)
+        except FileReadError as exc:
+            reply = self._file_error_reply(exc)
+            await self._event_bus.publish(
+                EventName.SHOW_REPLY,
+                ShowReplyPayload(
+                    reply=reply.reply,
+                    emotion=reply.emotion,
+                    action=reply.action,
+                    xp_delta=0,
+                ),
+            )
+            return reply
+
+        is_en = self._is_english()
+        if doc.kind == "image":
+            prompt = (
+                f"The user dropped an image file named `{doc.file_name}`. "
+                "Please describe what you see, highlight key text/errors/diagrams if any, and give a concise helpful explanation."
+                if is_en
+                else f"主人剛拖了一個圖片檔 `{doc.file_name}` 給你。請仔細看圖中的內容（若有錯誤訊息、外文或圖表請重點解析），用精簡清楚的方式幫主人解讀！"
+            )
+            return await self._run_multimodal_query(
+                prompt_text=prompt,
+                image_bytes=doc.image_bytes,
+                mime_type=doc.mime_type,
+                user_log_text=f"[Image Dropped: {doc.file_name}]",
+                traits=("scholar",),
+                detail="file_image_qa",
+            )
+
+        trunc_note = (
+            " (Note: content was truncated to 12,000 characters.)"
+            if doc.truncated and is_en
+            else ("（註：檔案較長，僅擷取前 12,000 字元。）" if doc.truncated else "")
+        )
+        if doc.kind == "code":
+            prompt = (
+                f"The user dropped a code file `{doc.file_name}`.{trunc_note}\n"
+                f"Please briefly explain what this code does, its key structure, and any notable issues or improvements:\n\n"
+                f"```\n{doc.text_content}\n```"
+                if is_en
+                else f"主人剛拖了一個程式碼檔案 `{doc.file_name}` 給你。{trunc_note}\n"
+                f"請精簡說明這段程式的主要功能、關鍵結構，以及值得注意的細節或改善建議：\n\n"
+                f"```\n{doc.text_content}\n```"
+            )
+            reward_traits = ("coder",)
+        else:
+            prompt = (
+                f"The user dropped a document `{doc.file_name}`.{trunc_note}\n"
+                f"Please summarize the key points clearly in concise bullet points:\n\n"
+                f"{doc.text_content}"
+                if is_en
+                else f"主人剛拖了一份文件 `{doc.file_name}` 給你。{trunc_note}\n"
+                f"請用精簡條列的方式幫主人摘要核心重點：\n\n"
+                f"{doc.text_content}"
+            )
+            reward_traits = ("scholar",)
+
+        async with self._run_lock:
+            await self._event_bus.publish(EventName.AI_THINKING, None)
+            await self._event_bus.publish(
+                EventName.REQUEST_STATE,
+                RequestStatePayload(state=PetState.THINKING.value, reason="file_dropped"),
+            )
+            deps = self._build_deps(quick_action="file_dropped")
+            agent = self._ensure_agent()
+            degraded = False
+            reply: PetReply
+
+            if agent is None:
+                degraded = True
+                reply = self._offline_reply("no_model")
+            else:
+                try:
+                    history = self._memory_manager.build_message_history()
+                except Exception:
+                    history = []
+                try:
+                    run_result = await asyncio.wait_for(
+                        agent.run(
+                            prompt,
+                            deps=deps,
+                            message_history=history or None,
+                            usage_limits=UsageLimits(request_limit=4),
+                        ),
+                        timeout=float(self._config.llm.timeout_seconds),
+                    )
+                    reply = self._coerce_reply(run_result.output)
+                except (TimeoutError, asyncio.TimeoutError):
+                    degraded = True
+                    reply = self._offline_reply("timeout")
+                except UsageLimitExceeded:
+                    degraded = True
+                    reply = self._offline_reply("usage_limit")
+                except Exception as exc:
+                    logger.exception("File drop LLM run failed")
+                    degraded = True
+                    reply = self._offline_reply("error", exc=exc)
+
+            xp_delta = 0
+            if not degraded:
+                try:
+                    self._memory_manager.save_turn(
+                        f"[File Dropped: {doc.file_name}]",
+                        reply,
+                        tool_calls=deps.used_tools,
+                    )
+                    if reply.memory_candidate:
+                        self._memory_manager.save_memory(reply.memory_candidate)
+                except Exception:
+                    logger.exception("Failed to save file-drop conversation turn")
+
+                try:
+                    merged_traits = list(dict.fromkeys([*reward_traits, *deps.used_traits]))
+                    _, xp_delta = await self._nurturing_engine.apply_tool_reward(
+                        traits=merged_traits,
+                        detail=f"file_drop:{doc.extension}",
+                    )
+                except Exception:
+                    xp_delta = 0
+
+            await self._finish_state_for_reply(reply)
+            await self._event_bus.publish(
+                EventName.SHOW_REPLY,
+                ShowReplyPayload(
+                    reply=reply.reply,
+                    emotion=reply.emotion,
+                    action=reply.action,
+                    xp_delta=xp_delta,
+                ),
+            )
+            return reply
+
+    async def handle_screenshot_captured(self, payload: ScreenshotCapturedPayload) -> PetReply:
+        """Analyze a user-selected screen snip via a vision-capable model."""
+        if not payload.image_bytes:
+            msg = (
+                "Oops, the screenshot looks empty. Please try snipping again!"
+                if self._is_english()
+                else "咦？截圖好像是空的呢，可以再框選一次嗎？"
+            )
+            reply = PetReply(reply=msg, emotion="curious", action="sweat")
+            await self._event_bus.publish(
+                EventName.SHOW_REPLY,
+                ShowReplyPayload(
+                    reply=reply.reply,
+                    emotion=reply.emotion,
+                    action=reply.action,
+                    xp_delta=0,
+                ),
+            )
+            return reply
+
+        custom_prompt = (payload.prompt or "").strip()
+        if custom_prompt:
+            prompt = custom_prompt
+        elif self._is_english():
+            prompt = (
+                "The user selected this screen region for Q&A. "
+                "If it shows an error or code, diagnose it and suggest a fix; "
+                "if it shows foreign text, translate and explain it; "
+                "if it shows a chart or UI, summarize the key insights concisely."
+            )
+        else:
+            prompt = (
+                "主人剛框選了這塊螢幕截圖想問你問題！"
+                "如果圖裡是報錯訊息或程式碼，請精準解釋原因與修復方式；"
+                "如果是外文內容，請自然翻譯並整理重點；"
+                "如果是圖表或介面，請幫主人精簡摘要核心資訊！"
+            )
+
+        return await self._run_multimodal_query(
+            prompt_text=prompt,
+            image_bytes=payload.image_bytes,
+            mime_type=payload.mime_type or "image/png",
+            user_log_text=f"[Screenshot Q&A {payload.width}x{payload.height}]",
+            traits=("scholar", "coder"),
+            detail="screenshot_qa",
+        )
+
     def register_handlers(self) -> list[Callable[[], None]]:
         """Subscribe orchestrator handlers on the EventBus."""
 
@@ -500,8 +859,26 @@ class AgentOrchestrator:
 
             await self.handle_user_message(text=text, quick_action=quick_action)
 
+        async def _on_file_dropped(payload: Any) -> None:
+            if isinstance(payload, FileDroppedPayload):
+                file_path = payload.file_path
+            elif isinstance(payload, dict):
+                file_path = str(payload.get("file_path", ""))
+            elif isinstance(payload, str):
+                file_path = payload
+            else:
+                return
+            if file_path.strip():
+                await self.handle_file_dropped(file_path.strip())
+
+        async def _on_screenshot_captured(payload: Any) -> None:
+            if isinstance(payload, ScreenshotCapturedPayload):
+                await self.handle_screenshot_captured(payload)
+
         return [
             self._event_bus.subscribe(EventName.USER_MESSAGE, _on_user_message),
+            self._event_bus.subscribe(EventName.FILE_DROPPED, _on_file_dropped),
+            self._event_bus.subscribe(EventName.SCREENSHOT_CAPTURED, _on_screenshot_captured),
         ]
 
 

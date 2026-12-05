@@ -77,7 +77,10 @@ _BUBBLE_I18N: dict[str, dict[str, str]] = {
         "summarize_tooltip": "請{name}摘要目前剪貼簿文字重點",
         "system_stats": "系統狀態",
         "system_stats_tooltip": "查詢本機 CPU、記憶體與電量狀態",
+        "screenshot": "截圖問答",
+        "screenshot_tooltip": "框選螢幕區域問{name}（報錯／翻譯／圖表）",
         "thinking_default": "{name}思考中...",
+        "welcome_greeting": "嗨嗨！我是{name}，有什麼我可以幫忙的嗎？",
         "prompt_translate": "請幫我翻譯目前剪貼簿裡的文字，並把結果寫回剪貼簿",
         "prompt_summarize": "請幫我摘要目前剪貼簿裡的重點內容",
         "prompt_system_stats": "幫我查看目前電腦的系統資源狀態",
@@ -98,7 +101,10 @@ _BUBBLE_I18N: dict[str, dict[str, str]] = {
         "summarize_tooltip": "Ask {name} to summarize clipboard text",
         "system_stats": "System Status",
         "system_stats_tooltip": "Check local CPU, memory, and battery status",
+        "screenshot": "Snip Q&A",
+        "screenshot_tooltip": "Select a screen region to ask {name} (errors, text, charts)",
         "thinking_default": "{name} is thinking...",
+        "welcome_greeting": "Hi! I'm {name}, how can I help you today?",
         "prompt_translate": "Please translate the text currently in my clipboard and write the result back to the clipboard.",
         "prompt_summarize": "Please summarize the key points of the text currently in my clipboard.",
         "prompt_system_stats": "Please check my computer's current system resource status.",
@@ -185,6 +191,7 @@ QPushButton#sendButton:pressed {
 QPushButton#translateButton,
 QPushButton#summarizeButton,
 QPushButton#systemStatsButton,
+QPushButton#screenshotButton,
 QPushButton#copyButton {
     background-color: #EDF6FC;
     color: #3B5F7A;
@@ -197,6 +204,7 @@ QPushButton#copyButton {
 QPushButton#translateButton:hover,
 QPushButton#summarizeButton:hover,
 QPushButton#systemStatsButton:hover,
+QPushButton#screenshotButton:hover,
 QPushButton#copyButton:hover {
     background-color: #DCEEF9;
     border-color: #7CBCE3;
@@ -443,6 +451,12 @@ class ChatBubble(QWidget):
         self._system_stats_button.clicked.connect(self._on_system_stats_clicked)
         quick_row.addWidget(self._system_stats_button)
 
+        self._screenshot_button = QPushButton("截圖問答", self._card)
+        self._screenshot_button.setObjectName("screenshotButton")
+        self._screenshot_button.setToolTip(f"框選螢幕區域問{config.pet.name}（報錯／翻譯／圖表）")
+        self._screenshot_button.clicked.connect(self._on_screenshot_clicked)
+        quick_row.addWidget(self._screenshot_button)
+
         quick_row.addStretch(1)
 
         card_layout.addLayout(quick_row)
@@ -522,6 +536,10 @@ class ChatBubble(QWidget):
         return self._system_stats_button
 
     @property
+    def screenshot_button(self) -> QPushButton:
+        return self._screenshot_button
+
+    @property
     def alert_action_row(self) -> QWidget:
         return self._alert_action_row
 
@@ -574,6 +592,8 @@ class ChatBubble(QWidget):
         self._summarize_button.setToolTip(self._t("summarize_tooltip", name=name))
         self._system_stats_button.setText(self._t("system_stats"))
         self._system_stats_button.setToolTip(self._t("system_stats_tooltip"))
+        self._screenshot_button.setText(self._t("screenshot"))
+        self._screenshot_button.setToolTip(self._t("screenshot_tooltip", name=name))
 
     # ------------------------------------------------------------------
     # Public API
@@ -587,9 +607,7 @@ class ChatBubble(QWidget):
         if not self._reply_label.text().strip():
             self._clear_alert_state()
             self._set_emotion("neutral")
-            self._reply_label.setText(
-                f"嗨嗨！我是{self._config.pet.name}，有什麼我可以幫忙的嗎？"
-            )
+            self._reply_label.setText(self._t("welcome_greeting", name=self._config.pet.name))
         self._fit_bubble_size()
         if self._anchor_rect is not None:
             self.reposition_near(self._anchor_rect)
@@ -830,6 +848,13 @@ class ChatBubble(QWidget):
 
     def _on_system_stats_clicked(self) -> None:
         self.submit_text(self._t("prompt_system_stats"), quick_action="system_stats")
+
+    def _on_screenshot_clicked(self) -> None:
+        if self._cleaned_up:
+            return
+        self._auto_hide_timer.stop()
+        self.hide()
+        self._event_bus.emit_nowait(EventName.REQUEST_SCREENSHOT, None)
 
     def _on_copy_clicked(self) -> None:
         self.copy_last_reply()

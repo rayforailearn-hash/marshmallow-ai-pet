@@ -334,6 +334,7 @@ def test_pet_window_mouse_interactions_and_context_menu(
     bus.subscribe(EventName.PET_PETTED, petted.append)
     for ev in (
         EventName.OPEN_CHAT_INPUT,
+        EventName.REQUEST_SCREENSHOT,
         EventName.USER_MESSAGE,
         EventName.CREATE_TODO,
         EventName.FEED_PET,
@@ -448,6 +449,7 @@ def test_pet_window_mouse_interactions_and_context_menu(
         }
         expected_keys = {
             "open_chat_input",
+            "screenshot_qa",
             "translate_clipboard",
             "summarize_clipboard",
             "system_stats",
@@ -463,6 +465,7 @@ def test_pet_window_mouse_interactions_and_context_menu(
         assert set(actions_by_key.keys()) == expected_keys
         ordered_keys = (
             "open_chat_input",
+            "screenshot_qa",
             "translate_clipboard",
             "summarize_clipboard",
             "system_stats",
@@ -481,6 +484,7 @@ def test_pet_window_mouse_interactions_and_context_menu(
         emitted_names = [name for name, _payload in menu_events]
         assert emitted_names == [
             EventName.OPEN_CHAT_INPUT,
+            EventName.REQUEST_SCREENSHOT,
             EventName.USER_MESSAGE,
             EventName.USER_MESSAGE,
             EventName.USER_MESSAGE,
@@ -493,18 +497,18 @@ def test_pet_window_mouse_interactions_and_context_menu(
             EventName.RESET_POSITION,
             EventName.APP_QUIT_REQUESTED,
         ]
-        assert isinstance(menu_events[1][1], UserMessagePayload)
-        assert menu_events[1][1].quick_action == "translate_clipboard"
         assert isinstance(menu_events[2][1], UserMessagePayload)
-        assert menu_events[2][1].quick_action == "summarize_clipboard"
+        assert menu_events[2][1].quick_action == "translate_clipboard"
         assert isinstance(menu_events[3][1], UserMessagePayload)
-        assert menu_events[3][1].quick_action == "system_stats"
-        assert isinstance(menu_events[4][1], CreateTodoPayload)
-        assert menu_events[4][1].kind == "pomodoro"
-        assert menu_events[4][1].due_minutes == 25
-        assert isinstance(menu_events[5][1], FeedPetPayload)
-        assert menu_events[5][1].snack == "cookie"
-        assert isinstance(menu_events[9][1], TogglePayload)
+        assert menu_events[3][1].quick_action == "summarize_clipboard"
+        assert isinstance(menu_events[4][1], UserMessagePayload)
+        assert menu_events[4][1].quick_action == "system_stats"
+        assert isinstance(menu_events[5][1], CreateTodoPayload)
+        assert menu_events[5][1].kind == "pomodoro"
+        assert menu_events[5][1].due_minutes == 25
+        assert isinstance(menu_events[6][1], FeedPetPayload)
+        assert menu_events[6][1].snack == "cookie"
+        assert isinstance(menu_events[10][1], TogglePayload)
     finally:
         win.cleanup()
         win.close()

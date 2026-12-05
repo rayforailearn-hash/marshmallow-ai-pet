@@ -6,8 +6,9 @@ This module is strictly headless and must NEVER import PySide6 or any GUI librar
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime, timedelta
 import math
+import re
 import sqlite3
 
 from ai_pet.storage.database import Database
@@ -122,6 +123,31 @@ class ActivityLogRecord:
     mood_delta: int = 0
     energy_delta: int = 0
     created_at: datetime = field(default_factory=_now)
+
+
+@dataclass(frozen=True, slots=True)
+class DailySummary:
+    """Aggregated daily companion metrics and consecutive active streak."""
+
+    date_str: str
+    today_focus_minutes: int = 0
+    today_pomodoros: int = 0
+    today_interactions: int = 0
+    streak_days: int = 0
+
+
+_POMODORO_MIN_RE = re.compile(r"(?:^|\b)(\d+)\s*(?:m\b|分鐘)", re.IGNORECASE)
+_PASSIVE_ACTIVITY_TYPES = frozenset({"offline_decay", "decay_tick"})
+
+
+def _parse_pomodoro_minutes(detail: str) -> int:
+    match = _POMODORO_MIN_RE.search(detail or "")
+    if match:
+        try:
+            return max(1, int(match.group(1)))
+        except ValueError:
+            pass
+    return 25
 
 
 class PetProfileRepository:
@@ -688,9 +714,11 @@ class ActivityLogRepository:
         xp_delta: int = 0,
         mood_delta: int = 0,
         energy_delta: int = 0,
+        *,
+        created_at: datetime | None = None,
     ) -> ActivityLogRecord:
         """Insert a new activity log entry and return the stored record."""
-        created_at = _now()
+        recorded_at = created_at if created_at is not None else _now()
         with self._db.transaction() as conn:
             cursor = conn.execute(
                 """
@@ -705,7 +733,7 @@ class ActivityLogRepository:
                     int(xp_delta),
                     int(mood_delta),
                     int(energy_delta),
-                    _to_iso(created_at),
+                    _to_iso(recorded_at),
                 ),
             )
             record_id = int(cursor.lastrowid or 0)
@@ -717,7 +745,7 @@ class ActivityLogRepository:
             xp_delta=int(xp_delta),
             mood_delta=int(mood_delta),
             energy_delta=int(energy_delta),
-            created_at=created_at,
+            created_at=recorded_at,
         )
 
     def list_recent(self, limit: int = 50) -> list[ActivityLogRecord]:
@@ -735,6 +763,60 @@ class ActivityLogRepository:
             (resolved_limit,),
         ).fetchall()
         return [self._row_to_record(row) for row in rows]
+
+    def get_daily_summary(self, today: date | None = None) -> DailySummary:
+        """Aggregate today's focus/interactions and consecutive active companion streak."""
+        ref_today = today if today is not None else _now().date()
+        conn = self._db.connect()
+        rows = conn.execute(
+            """
+            SELECT event_type, detail, created_at
+            FROM activity_logs
+            WHERE event_type NOT IN ('offline_decay', 'decay_tick')
+            ORDER BY id DESC
+            """
+        ).fetchall()
+
+        active_dates: set[date] = set()
+        today_pomodoros = 0
+        today_focus_minutes = 0
+        today_interactions = 0
+
+        for row in rows:
+            event_type = str(row["event_type"])
+            if event_type in _PASSIVE_ACTIVITY_TYPES:
+                continue
+            try:
+                log_dt = _from_iso(row["created_at"])
+            except ValueError:
+                continue
+            log_day = log_dt.date()
+            active_dates.add(log_day)
+            if log_day == ref_today:
+                today_interactions += 1
+                if event_type == "pomodoro":
+                    today_pomodoros += 1
+                    today_focus_minutes += _parse_pomodoro_minutes(str(row["detail"]))
+
+        streak_days = 0
+        if ref_today in active_dates:
+            cursor_day = ref_today
+        elif (ref_today - timedelta(days=1)) in active_dates:
+            cursor_day = ref_today - timedelta(days=1)
+        else:
+            cursor_day = None
+
+        while cursor_day is not None and cursor_day in active_dates:
+            streak_days += 1
+            cursor_day -= timedelta(days=1)
+
+        return DailySummary(
+            date_str=ref_today.isoformat(),
+            today_focus_minutes=today_focus_minutes,
+            today_pomodoros=today_pomodoros,
+            today_interactions=today_interactions,
+            streak_days=streak_days,
+        )
 
 
 class SettingsRepository:
@@ -810,6 +892,7 @@ __all__ = [
     "ActivityLogRepository",
     "ConversationRecord",
     "ConversationRepository",
+    "DailySummary",
     "MemoryRecord",
     "MemoryRepository",
     "PetProfile",

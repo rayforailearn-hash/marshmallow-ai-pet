@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-05
+
+### Added
+- **Dual Pet Skins & One-Click Skin Switcher (`#7`)**: Added a complete 10-state, 33-frame transparent 3D flocked cream Pomeranian sprite pack (`assets/sprites_flocked/manifest.json`) alongside the default storybook watercolor skin (`assets/sprites/`), hot-swappable live via `SpriteRenderer.reload_sprites()`, the Status Panel skin button (`🎨 Storybook` ↔ `🧸 3D Flocked`), or `SettingsDialog`, with SQLite persistence (`pet_skin`).
+- **Personality Milestone Titles & Trait Badges (`#7`)**: Added 5 bilingual level milestone titles (`Fluffy Cloud Pup` → `Legendary Marshmallow Master`) and unlockable trait/affinity badges (`Coder`, `Scholar`, `Organizer`, `Bestie`, `Veteran`) rendered live in `StatusPanel`.
+- **Daily Companion Summary & Consecutive Streak (`#8`)**: Added `ActivityLogRepository.get_daily_summary()` and `EventName.DAILY_SUMMARY_UPDATED` displaying today's focus minutes, completed Pomodoros, interactions, and consecutive active companion streak days in `StatusPanel` (excluding passive decay ticks).
+- **Drag-and-Drop File Q&A (`#4`)**: Enabled drag-and-drop onto `PetWindow` backed by a safe read-only `core/file_reader.py` parser for Markdown, plain text, source code, PDFs, and images (size/character bounded, never executes dropped files), automatically summarizing documents, explaining code, or analyzing images via `AgentOrchestrator`.
+- **Screen-Region Multimodal Screenshot Q&A (`#3`)**: Added a privacy-first `ScreenshotOverlay` triggered strictly on explicit user action (`Ctrl+Shift+S` global hotkey, right-click menu, or `ChatBubble` Snip Q&A button; `Esc` / right-click cancels), sending cropped PNG bytes through PydanticAI `BinaryContent` to vision-capable models with graceful bilingual fallback guidance for text-only models.
+- **Test Coverage**: Expanded automated headless test suite to **107 passing tests** including `tests/test_v03_features.py`.
+
 ## [0.2.1] - 2026-12-05
 
 ### Added

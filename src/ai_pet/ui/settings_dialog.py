@@ -36,7 +36,10 @@ from ai_pet.core.event_bus import (
     EventName,
     LanguageChangedPayload,
     SettingsSavedPayload,
+    SkinChangedPayload,
 )
+
+_SKIN_KEYS: tuple[str, ...] = ("storybook", "flocked_3d")
 
 _PROVIDER_KEYS: tuple[str, ...] = (
     "deepseek",
@@ -61,6 +64,9 @@ _SETTINGS_I18N: dict[str, dict[str, str]] = {
         "tab_sound": "音效與免打擾",
         # Pet tab
         "lbl_pet_name": "寵物名稱",
+        "lbl_skin": "外觀皮膚",
+        "skin_storybook": "繪本水彩博美（Storybook）",
+        "skin_flocked_3d": "3D 植絨公仔博美（Flocked 3D）",
         "lbl_language": "介面語言",
         "lbl_scale": "視窗縮放倍率",
         "lbl_always_on_top": "置頂顯示",
@@ -104,6 +110,7 @@ _SETTINGS_I18N: dict[str, dict[str, str]] = {
         "chk_hotkeys": "啟用 Windows 全域快捷鍵喚醒",
         "lbl_hotkey_chat": "對話喚醒快捷鍵",
         "lbl_hotkey_todo": "面板喚醒快捷鍵",
+        "lbl_hotkey_screenshot": "截圖問答快捷鍵",
         "lbl_proactive_care": "主動關懷",
         "chk_proactive_care": "啟用系統高負載與久坐伸展溫柔提醒",
         "lbl_sit_reminder": "久坐提醒間隔",
@@ -138,6 +145,9 @@ _SETTINGS_I18N: dict[str, dict[str, str]] = {
         "tab_sound": "Sound & DND",
         # Pet tab
         "lbl_pet_name": "Pet Name",
+        "lbl_skin": "Pet Skin",
+        "skin_storybook": "Storybook Watercolor (storybook)",
+        "skin_flocked_3d": "3D Flocked Figurine (flocked_3d)",
         "lbl_language": "Interface Language",
         "lbl_scale": "Window Scale",
         "lbl_always_on_top": "Always on Top",
@@ -181,6 +191,7 @@ _SETTINGS_I18N: dict[str, dict[str, str]] = {
         "chk_hotkeys": "Enable Windows global wake-up hotkeys",
         "lbl_hotkey_chat": "Chat Hotkey",
         "lbl_hotkey_todo": "Status Panel Hotkey",
+        "lbl_hotkey_screenshot": "Screenshot Q&A Hotkey",
         "lbl_proactive_care": "Proactive Care",
         "chk_proactive_care": "Gentle alerts for sustained high load and stretch breaks",
         "lbl_sit_reminder": "Stretch Interval",
@@ -392,6 +403,7 @@ class SettingsDialog(QWidget):
         self._unsubscribers: list[Callable[[], None]] = [
             self._event_bus.subscribe(EventName.OPEN_SETTINGS, self._on_open_settings),
             self._event_bus.subscribe(EventName.LANGUAGE_CHANGED, self._on_language_changed),
+            self._event_bus.subscribe(EventName.SKIN_CHANGED, self._on_skin_changed),
         ]
 
     # ------------------------------------------------------------------
@@ -435,6 +447,13 @@ class SettingsDialog(QWidget):
 
         # Tab 0: Pet
         self._lbl_pet_name.setText(self._t("lbl_pet_name"))
+        self._lbl_skin.setText(self._t("lbl_skin"))
+        skin_blocker = QSignalBlocker(self._skin_combo)
+        try:
+            for idx, skin_key in enumerate(_SKIN_KEYS):
+                self._skin_combo.setItemText(idx, self._t(f"skin_{skin_key}"))
+        finally:
+            del skin_blocker
         self._lbl_language.setText(self._t("lbl_language"))
         self._lbl_scale.setText(self._t("lbl_scale"))
         self._lbl_always_on_top.setText(self._t("lbl_always_on_top"))
@@ -477,6 +496,7 @@ class SettingsDialog(QWidget):
         self._hotkeys_enabled_check.setText(self._t("chk_hotkeys"))
         self._lbl_hotkey_chat.setText(self._t("lbl_hotkey_chat"))
         self._lbl_hotkey_todo.setText(self._t("lbl_hotkey_todo"))
+        self._lbl_hotkey_screenshot.setText(self._t("lbl_hotkey_screenshot"))
         self._lbl_proactive_care.setText(self._t("lbl_proactive_care"))
         self._proactive_care_check.setText(self._t("chk_proactive_care"))
         self._lbl_sit_reminder.setText(self._t("lbl_sit_reminder"))
@@ -514,6 +534,12 @@ class SettingsDialog(QWidget):
         self._lbl_pet_name = QLabel("", tab)
         self._pet_name_input = QLineEdit(tab)
         form.addRow(self._lbl_pet_name, self._pet_name_input)
+
+        self._lbl_skin = QLabel("", tab)
+        self._skin_combo = QComboBox(tab)
+        for skin_key in _SKIN_KEYS:
+            self._skin_combo.addItem(skin_key, skin_key)
+        form.addRow(self._lbl_skin, self._skin_combo)
 
         self._lbl_language = QLabel("", tab)
         self._language_combo = QComboBox(tab)
@@ -646,6 +672,11 @@ class SettingsDialog(QWidget):
         self._hotkey_todo_input.setPlaceholderText("Ctrl+Shift+T")
         form.addRow(self._lbl_hotkey_todo, self._hotkey_todo_input)
 
+        self._lbl_hotkey_screenshot = QLabel("", tab)
+        self._hotkey_screenshot_input = QLineEdit(tab)
+        self._hotkey_screenshot_input.setPlaceholderText("Ctrl+Shift+S")
+        form.addRow(self._lbl_hotkey_screenshot, self._hotkey_screenshot_input)
+
         self._lbl_proactive_care = QLabel("", tab)
         self._proactive_care_check = QCheckBox("", tab)
         form.addRow(self._lbl_proactive_care, self._proactive_care_check)
@@ -737,6 +768,14 @@ class SettingsDialog(QWidget):
         return self._language_combo
 
     @property
+    def skin_combo(self) -> QComboBox:
+        return self._skin_combo
+
+    @property
+    def hotkey_screenshot_input(self) -> QLineEdit:
+        return self._hotkey_screenshot_input
+
+    @property
     def auto_start_check(self) -> QCheckBox:
         return self._auto_start_check
 
@@ -776,6 +815,9 @@ class SettingsDialog(QWidget):
 
         # Pet
         self._pet_name_input.setText(config.pet.name)
+        skin_idx = self._skin_combo.findData(getattr(config.pet, "skin", "storybook"))
+        if skin_idx >= 0:
+            self._skin_combo.setCurrentIndex(skin_idx)
         blocker = QSignalBlocker(self._language_combo)
         try:
             lang_idx = self._language_combo.findData(self._language)
@@ -809,6 +851,9 @@ class SettingsDialog(QWidget):
         self._hotkeys_enabled_check.setChecked(bool(config.assistant.hotkeys_enabled))
         self._hotkey_chat_input.setText(config.assistant.hotkey_chat)
         self._hotkey_todo_input.setText(config.assistant.hotkey_todo)
+        self._hotkey_screenshot_input.setText(
+            getattr(config.assistant, "hotkey_screenshot", "Ctrl+Shift+S")
+        )
         self._proactive_care_check.setChecked(bool(config.assistant.proactive_care_enabled))
         self._sit_reminder_spin.setValue(int(config.assistant.sit_reminder_minutes))
 
@@ -891,6 +936,7 @@ class SettingsDialog(QWidget):
         base_data["pet"].update(
             {
                 "name": self._pet_name_input.text().strip(),
+                "skin": str(self._skin_combo.currentData() or getattr(self._config.pet, "skin", "storybook")),
                 "language": _normalize_language(
                     str(self._language_combo.currentData() or self._language)
                 ),
@@ -926,6 +972,7 @@ class SettingsDialog(QWidget):
                 "hotkeys_enabled": bool(self._hotkeys_enabled_check.isChecked()),
                 "hotkey_chat": self._hotkey_chat_input.text().strip(),
                 "hotkey_todo": self._hotkey_todo_input.text().strip(),
+                "hotkey_screenshot": self._hotkey_screenshot_input.text().strip(),
                 "proactive_care_enabled": bool(self._proactive_care_check.isChecked()),
                 "sit_reminder_minutes": int(self._sit_reminder_spin.value()),
                 "app_whitelist": dict(self._whitelist_map),
@@ -1004,6 +1051,23 @@ class SettingsDialog(QWidget):
         else:
             return
         self.set_language(raw)
+
+    def _on_skin_changed(self, payload: Any) -> None:
+        if self._cleaned_up:
+            return
+        if isinstance(payload, SkinChangedPayload):
+            skin = payload.skin
+        elif isinstance(payload, str):
+            skin = payload
+        elif hasattr(payload, "skin"):
+            skin = str(getattr(payload, "skin", "storybook"))
+        else:
+            return
+        normalized = "flocked_3d" if str(skin).strip().lower() == "flocked_3d" else "storybook"
+        self._config.pet.skin = normalized  # type: ignore[assignment]
+        idx = self._skin_combo.findData(normalized)
+        if idx >= 0:
+            self._skin_combo.setCurrentIndex(idx)
 
     def cleanup(self) -> None:
         """Unsubscribe EventBus listeners and hide window cleanly."""

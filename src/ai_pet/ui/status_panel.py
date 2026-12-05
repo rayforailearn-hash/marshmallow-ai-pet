@@ -31,6 +31,7 @@ from ai_pet.config import AppConfig
 from ai_pet.core.event_bus import (
     AddMemoryPayload,
     CreateTodoPayload,
+    DailySummaryPayload,
     DeleteMemoryPayload,
     EventBus,
     EventName,
@@ -45,6 +46,7 @@ from ai_pet.core.event_bus import (
     PomodoroPayload,
     RequestMemoriesPayload,
     RequestNotesPayload,
+    SkinChangedPayload,
     StatsUpdatedPayload,
     TodoActionPayload,
     TodoItemView,
@@ -116,6 +118,17 @@ _I18N: dict[str, dict[str, str]] = {
         "cat_project": "專案",
         "cat_habit": "習慣",
         "cat_fact": "資訊",
+        "skin_storybook": "🎨 繪本風",
+        "skin_flocked_3d": "🧸 3D 植絨",
+        "skin_tooltip": "一鍵切換外觀皮膚（繪本水彩博美 ↔ 3D 植絨公仔博美）",
+        "default_title": "軟綿小奶球",
+        "streak_summary": "🔥 連續 {streak} 天 ｜ 🍅 今日 {pomos} 顆（{mins} 分）｜ ✨ 互動 {interactions} 次",
+        "badge_coder": "💻 極客",
+        "badge_scholar": "📚 學者",
+        "badge_organizer": "🗓️ 效率控",
+        "badge_affinity": "💛 摯友",
+        "badge_veteran": "⭐ 資深夥伴",
+        "no_badges": "多互動解鎖性格徽章 ✨",
     },
     "en": {
         "window_title": "{name} — Companion Status",
@@ -169,6 +182,17 @@ _I18N: dict[str, dict[str, str]] = {
         "cat_project": "Project",
         "cat_habit": "Habit",
         "cat_fact": "Fact",
+        "skin_storybook": "🎨 Storybook",
+        "skin_flocked_3d": "🧸 3D Flocked",
+        "skin_tooltip": "One-click skin switch (Storybook ↔ 3D Flocked Pomeranian)",
+        "default_title": "Fluffy Cloud Pup",
+        "streak_summary": "🔥 {streak}d Streak | 🍅 {pomos} Pomodoros ({mins}m) | ✨ {interactions} Acts",
+        "badge_coder": "💻 Coder",
+        "badge_scholar": "📚 Scholar",
+        "badge_organizer": "🗓️ Organizer",
+        "badge_affinity": "💛 Bestie",
+        "badge_veteran": "⭐ Veteran",
+        "no_badges": "Interact more to unlock badges ✨",
     },
 }
 
@@ -222,6 +246,25 @@ QLabel#pomodoroBanner {
     padding: 5px 10px;
     font-size: 9.5pt;
     font-weight: 700;
+}
+QLabel#milestoneTitleLabel {
+    color: #6B4F37;
+    font-size: 8.5pt;
+    font-weight: 700;
+}
+QLabel#badgesLabel {
+    color: #4A6B82;
+    font-size: 8pt;
+    font-weight: 600;
+}
+QLabel#dailySummaryLabel {
+    background-color: #FFF7E8;
+    color: #7A4B16;
+    border: 1px solid #EBD0A0;
+    border-radius: 8px;
+    padding: 4px 8px;
+    font-size: 8.5pt;
+    font-weight: 600;
 }
 QLabel#sectionTitle {
     color: #5A4638;
@@ -436,6 +479,12 @@ class StatusPanel(QWidget):
         self._last_notes_error: str | None = None
         self._last_notes_truncated: bool = False
         self._language: str = _normalize_language(getattr(config.pet, "language", "zh_TW"))
+        raw_skin = str(getattr(config.pet, "skin", "storybook")).strip().lower()
+        self._skin: str = "flocked_3d" if raw_skin == "flocked_3d" else "storybook"
+        self._title_zh: str = ""
+        self._title_en: str = ""
+        self._badges: tuple[str, ...] = ()
+        self._last_daily_summary: DailySummaryPayload = DailySummaryPayload()
 
         sound_cfg = getattr(config, "sound", None)
         self._muted: bool = bool(getattr(sound_cfg, "muted", False))
@@ -483,12 +532,39 @@ class StatusPanel(QWidget):
         self._level_label.setObjectName("levelBadge")
         header_row.addWidget(self._level_label)
 
+        self._skin_button = QPushButton(header_card)
+        self._skin_button.setObjectName("presetButton")
+        self._skin_button.clicked.connect(self._on_skin_clicked)
+        header_row.addWidget(self._skin_button)
+
         self._language_button = QPushButton(header_card)
         self._language_button.setObjectName("presetButton")
         self._language_button.clicked.connect(self._on_language_clicked)
         header_row.addWidget(self._language_button)
 
         header_vbox.addLayout(header_row)
+
+        # Milestone title + earned personality badges row
+        milestone_row = QHBoxLayout()
+        milestone_row.setContentsMargins(0, 0, 0, 0)
+        milestone_row.setSpacing(6)
+
+        self._milestone_title_label = QLabel("", header_card)
+        self._milestone_title_label.setObjectName("milestoneTitleLabel")
+        milestone_row.addWidget(self._milestone_title_label)
+
+        self._badges_label = QLabel("", header_card)
+        self._badges_label.setObjectName("badgesLabel")
+        self._badges_label.setWordWrap(True)
+        milestone_row.addWidget(self._badges_label, 1)
+
+        header_vbox.addLayout(milestone_row)
+
+        # Daily Companion Summary & Streak strip (#8)
+        self._daily_summary_label = QLabel("", header_card)
+        self._daily_summary_label.setObjectName("dailySummaryLabel")
+        self._daily_summary_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        header_vbox.addWidget(self._daily_summary_label)
 
         # Compact audio control row (Mute button + Volume slider 0..100)
         audio_row = QHBoxLayout()
@@ -895,6 +971,10 @@ class StatusPanel(QWidget):
             self._event_bus.subscribe(EventName.MUTE_CHANGED, self._on_mute_changed),
             self._event_bus.subscribe(EventName.VOLUME_CHANGED, self._on_volume_changed),
             self._event_bus.subscribe(EventName.LANGUAGE_CHANGED, self._on_language_changed),
+            self._event_bus.subscribe(EventName.SKIN_CHANGED, self._on_skin_changed),
+            self._event_bus.subscribe(
+                EventName.DAILY_SUMMARY_UPDATED, self._on_daily_summary_updated
+            ),
         ]
 
         self._apply_language()
@@ -1047,10 +1127,95 @@ class StatusPanel(QWidget):
     def language_button(self) -> QPushButton:
         return self._language_button
 
+    @property
+    def skin(self) -> str:
+        return self._skin
+
+    @property
+    def skin_button(self) -> QPushButton:
+        return self._skin_button
+
+    @property
+    def milestone_title_text(self) -> str:
+        return self._milestone_title_label.text()
+
+    @property
+    def badges_text(self) -> str:
+        return self._badges_label.text()
+
+    @property
+    def daily_summary_text(self) -> str:
+        return self._daily_summary_label.text()
+
+    @property
+    def last_daily_summary(self) -> DailySummaryPayload:
+        return self._last_daily_summary
+
     def _t(self, key: str, **kwargs: Any) -> str:
         strings = _I18N.get(self._language, _I18N["zh_TW"])
         template = strings.get(key, _I18N["zh_TW"].get(key, key))
         return template.format(**kwargs) if kwargs else template
+
+    def set_skin(self, skin: str) -> str:
+        """Update displayed skin button state (`storybook` or `flocked_3d`)."""
+        self._skin = "flocked_3d" if str(skin).strip().lower() == "flocked_3d" else "storybook"
+        if not self._cleaned_up:
+            self._update_skin_button_text()
+        return self._skin
+
+    def _update_skin_button_text(self) -> None:
+        key = "skin_flocked_3d" if self._skin == "flocked_3d" else "skin_storybook"
+        self._skin_button.setText(self._t(key))
+        self._skin_button.setToolTip(self._t("skin_tooltip"))
+
+    def _render_milestones(self) -> None:
+        if self._language == "en":
+            title = self._title_en or self._t("default_title")
+        else:
+            title = self._title_zh or self._t("default_title")
+        self._milestone_title_label.setText(f"🏅 {title}")
+
+        if self._badges:
+            rendered = "  ".join(self._t(f"badge_{b}") for b in self._badges)
+            self._badges_label.setText(rendered)
+        else:
+            self._badges_label.setText(self._t("no_badges"))
+
+    def _render_daily_summary(self) -> None:
+        s = self._last_daily_summary
+        self._daily_summary_label.setText(
+            self._t(
+                "streak_summary",
+                streak=max(0, int(s.streak_days)),
+                pomos=max(0, int(s.today_pomodoros)),
+                mins=max(0, int(s.today_focus_minutes)),
+                interactions=max(0, int(s.today_interactions)),
+            )
+        )
+
+    def refresh_daily_summary(self, payload: DailySummaryPayload | Any) -> None:
+        """Update the daily companion summary & streak strip."""
+        if self._cleaned_up:
+            return
+        if isinstance(payload, DailySummaryPayload):
+            self._last_daily_summary = payload
+        elif isinstance(payload, dict):
+            self._last_daily_summary = DailySummaryPayload(
+                date_str=str(payload.get("date_str", "")),
+                today_focus_minutes=int(payload.get("today_focus_minutes", 0)),
+                today_pomodoros=int(payload.get("today_pomodoros", 0)),
+                today_interactions=int(payload.get("today_interactions", 0)),
+                streak_days=int(payload.get("streak_days", 0)),
+            )
+        else:
+            self._last_daily_summary = DailySummaryPayload(
+                date_str=str(getattr(payload, "date_str", "")),
+                today_focus_minutes=int(getattr(payload, "today_focus_minutes", 0)),
+                today_pomodoros=int(getattr(payload, "today_pomodoros", 0)),
+                today_interactions=int(getattr(payload, "today_interactions", 0)),
+                streak_days=int(getattr(payload, "streak_days", 0)),
+            )
+        self._render_daily_summary()
 
     def set_language(self, language: str) -> str:
         """Switch panel language (`'zh_TW'` or `'en'`) and re-render all visible UI text."""
@@ -1064,6 +1229,9 @@ class StatusPanel(QWidget):
         self.setWindowTitle(self._t("window_title", name=self._config.pet.name))
         self._language_button.setText(self._t("lang_button"))
         self._language_button.setToolTip(self._t("lang_tooltip"))
+        self._update_skin_button_text()
+        self._render_milestones()
+        self._render_daily_summary()
         self._update_mute_button_text()
         self._volume_slider.setToolTip(self._t("volume_tooltip"))
 
@@ -1169,6 +1337,9 @@ class StatusPanel(QWidget):
             trait_scholar = getattr(payload, "trait_scholar", 0)
             trait_organizer = getattr(payload, "trait_organizer", 0)
             leveled_up = bool(getattr(payload, "leveled_up", False))
+            title_zh = str(getattr(payload, "title_zh", "") or "")
+            title_en = str(getattr(payload, "title_en", "") or "")
+            badges = tuple(str(b) for b in getattr(payload, "badges", ()) or ())
             self._last_stats = payload
         elif isinstance(payload, dict):
             level = int(payload.get("level", 1))
@@ -1181,6 +1352,9 @@ class StatusPanel(QWidget):
             trait_scholar = int(payload.get("trait_scholar", 0))
             trait_organizer = int(payload.get("trait_organizer", 0))
             leveled_up = bool(payload.get("leveled_up", False))
+            title_zh = str(payload.get("title_zh", "") or "")
+            title_en = str(payload.get("title_en", "") or "")
+            badges = tuple(str(b) for b in payload.get("badges", ()) or ())
         else:
             level = int(getattr(payload, "level", 1))
             xp = int(getattr(payload, "xp", 0))
@@ -1192,6 +1366,9 @@ class StatusPanel(QWidget):
             trait_scholar = int(getattr(payload, "trait_scholar", 0))
             trait_organizer = int(getattr(payload, "trait_organizer", 0))
             leveled_up = bool(getattr(payload, "leveled_up", False))
+            title_zh = str(getattr(payload, "title_zh", "") or "")
+            title_en = str(getattr(payload, "title_en", "") or "")
+            badges = tuple(str(b) for b in getattr(payload, "badges", ()) or ())
 
         safe_xp_next = max(1, xp_next)
         self._level_label.setText(f"Lv. {max(1, level)}")
@@ -1209,6 +1386,12 @@ class StatusPanel(QWidget):
         self._trait_coder_label.setText(self._t("trait_coder", val=self._last_traits[0]))
         self._trait_scholar_label.setText(self._t("trait_scholar", val=self._last_traits[1]))
         self._trait_organizer_label.setText(self._t("trait_organizer", val=self._last_traits[2]))
+
+        if title_zh or title_en or badges:
+            self._title_zh = title_zh
+            self._title_en = title_en
+            self._badges = badges
+            self._render_milestones()
 
         if leveled_up:
             self._show_level_up_banner(max(1, level))
@@ -1741,6 +1924,34 @@ class StatusPanel(QWidget):
         else:
             return
         self.set_language(raw)
+
+    def _on_skin_clicked(self) -> None:
+        if self._cleaned_up:
+            return
+        next_skin = "flocked_3d" if self._skin == "storybook" else "storybook"
+        self.set_skin(next_skin)
+        self._event_bus.emit_nowait(
+            EventName.SET_SKIN,
+            SkinChangedPayload(skin=next_skin),
+        )
+
+    def _on_skin_changed(self, payload: Any) -> None:
+        if self._cleaned_up:
+            return
+        if isinstance(payload, SkinChangedPayload):
+            raw = payload.skin
+        elif isinstance(payload, str):
+            raw = payload
+        elif hasattr(payload, "skin"):
+            raw = str(getattr(payload, "skin", "storybook"))
+        else:
+            return
+        self.set_skin(raw)
+
+    def _on_daily_summary_updated(self, payload: Any) -> None:
+        if self._cleaned_up:
+            return
+        self.refresh_daily_summary(payload)
 
     def _on_notes_loaded(self, payload: Any) -> None:
         if self._cleaned_up:

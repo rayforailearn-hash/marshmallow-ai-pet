@@ -157,6 +157,7 @@ class HotkeyManager:
 
     _CHAT_ID = 0xA101
     _TODO_ID = 0xA102
+    _SCREENSHOT_ID = 0xA103
 
     def __init__(
         self,
@@ -166,6 +167,7 @@ class HotkeyManager:
         enabled: bool = True,
         hotkey_chat: str = "Ctrl+Shift+Space",
         hotkey_todo: str = "Ctrl+Shift+T",
+        hotkey_screenshot: str = "Ctrl+Shift+S",
         register_fn: RegisterBackend | None = None,
         unregister_fn: UnregisterBackend | None = None,
     ) -> None:
@@ -174,6 +176,7 @@ class HotkeyManager:
         self._enabled = bool(enabled)
         self._hotkey_chat = hotkey_chat
         self._hotkey_todo = hotkey_todo
+        self._hotkey_screenshot = hotkey_screenshot
         self._register_fn = register_fn if register_fn is not None else _default_win32_register
         self._unregister_fn = (
             unregister_fn if unregister_fn is not None else _default_win32_unregister
@@ -190,11 +193,15 @@ class HotkeyManager:
 
     @property
     def registered_hotkeys(self) -> dict[str, str]:
-        """Map of logical action name ('chat' / 'todo') to active hotkey combo."""
+        """Map of logical action name ('chat' / 'todo' / 'screenshot') to active hotkey combo."""
+        id_to_name = {
+            self._CHAT_ID: "chat",
+            self._TODO_ID: "todo",
+            self._SCREENSHOT_ID: "screenshot",
+        }
         result: dict[str, str] = {}
         for hid, (combo, _ev) in self._registered.items():
-            key = "chat" if hid == self._CHAT_ID else "todo"
-            result[key] = combo
+            result[id_to_name.get(hid, str(hid))] = combo
         return result
 
     @property
@@ -223,18 +230,19 @@ class HotkeyManager:
     def register_all(self) -> dict[str, bool]:
         """Register configured global hotkeys; returns per-action success status."""
         if self._cleaned_up:
-            return {"chat": False, "todo": False}
+            return {"chat": False, "todo": False, "screenshot": False}
 
         self.unregister_all()
         self._failed.clear()
         if not self._enabled:
-            return {"chat": False, "todo": False}
+            return {"chat": False, "todo": False, "screenshot": False}
 
         self._install_filter()
         results: dict[str, bool] = {}
         specs = (
             ("chat", self._CHAT_ID, self._hotkey_chat, EventName.OPEN_CHAT_INPUT),
             ("todo", self._TODO_ID, self._hotkey_todo, EventName.OPEN_STATUS_PANEL),
+            ("screenshot", self._SCREENSHOT_ID, self._hotkey_screenshot, EventName.REQUEST_SCREENSHOT),
         )
         for name, hid, combo, event_name in specs:
             cleaned = (combo or "").strip()
@@ -281,16 +289,19 @@ class HotkeyManager:
         enabled: bool | None = None,
         hotkey_chat: str | None = None,
         hotkey_todo: str | None = None,
+        hotkey_screenshot: str | None = None,
     ) -> dict[str, bool]:
         """Update shortcut settings and re-register active hotkeys."""
         if self._cleaned_up:
-            return {"chat": False, "todo": False}
+            return {"chat": False, "todo": False, "screenshot": False}
         if enabled is not None:
             self._enabled = bool(enabled)
         if hotkey_chat is not None:
             self._hotkey_chat = str(hotkey_chat)
         if hotkey_todo is not None:
             self._hotkey_todo = str(hotkey_todo)
+        if hotkey_screenshot is not None:
+            self._hotkey_screenshot = str(hotkey_screenshot)
         return self.register_all()
 
     def handle_hotkey_id(self, hotkey_id: int) -> bool:

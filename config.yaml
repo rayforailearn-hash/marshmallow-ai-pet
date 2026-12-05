@@ -1,6 +1,7 @@
 pet:
   name: "棉花糖"                  # 可於設定中自由改名（如 棉花糖 / 波波 / 球球）
-  species: "pomeranian"           # pomeranian（雪白繪本博美，風格 B）| shiba_inu
+  species: "pomeranian"           # pomeranian（雪白博美）| shiba_inu
+  skin: "storybook"               # storybook（繪本博美 風格 B）| flocked_3d（3D 植絨博美 風格 D）
   scale: 1.0
   always_on_top: true
   enable_roaming: true
@@ -30,6 +31,7 @@ assistant:
   hotkeys_enabled: true           # 啟用 Windows 全域快捷鍵喚醒
   hotkey_chat: "Ctrl+Shift+Space" # 全域快捷鍵：開啟對話氣泡
   hotkey_todo: "Ctrl+Shift+T"     # 全域快捷鍵：開啟狀態與待辦面板
+  hotkey_screenshot: "Ctrl+Shift+S" # 全域快捷鍵：螢幕框選截圖問答
   proactive_care_enabled: true    # 啟用系統高負載與久坐伸展溫柔提醒
   system_health_interval_seconds: 60
   system_cpu_threshold: 90.0
