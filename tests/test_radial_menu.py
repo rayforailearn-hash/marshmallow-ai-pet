@@ -27,9 +27,11 @@ from ai_pet.core.event_bus import (
     UserMessagePayload,
 )
 from ai_pet.main import create_app_components, shutdown_components
+from ai_pet.ui.chat_bubble import ChatBubble
 from ai_pet.ui.pet_window import PetWindow
 from ai_pet.ui.radial_menu import RadialMenu, SUBMENU_GROUPS
 from ai_pet.ui.sprite_renderer import SpriteRenderer
+from ai_pet.ui.style_helpers import build_input_controls_qss
 
 
 def test_radial_menu_config_validation_and_defaults() -> None:
@@ -304,4 +306,59 @@ async def test_settings_dialog_radial_customizer_reorder_guard_and_live_apply(
         assert reloaded.pet.radial_menu_actions == custom_order
     finally:
         shutdown_components(components, stop_loop=False)
+        qapp.processEvents()
+
+
+def test_radial_menu_wider_radius_auto_closes_chat_bubble_and_spinbox_icons_exist(
+    qapp: QApplication,
+    sprites_dir: Path,
+    repo_root: Path,
+    make_config,
+) -> None:
+    # 1. Wider comfortable orbit radius clear of 128x128 pet sprite
+    assert RadialMenu._MAIN_RADIUS >= 110.0
+    assert RadialMenu._SUB_RADIUS >= 170.0
+
+    # 2. SpinBox / ComboBox custom arrow icons exist & QSS references them cleanly
+    icons_dir = repo_root / "assets" / "icons"
+    for fname in ("arrow_up.png", "arrow_down.png", "chevron_down.png"):
+        assert (icons_dir / fname).is_file(), f"Missing UI control icon: {fname}"
+    qss = build_input_controls_qss()
+    assert "arrow_up.png" in qss
+    assert "arrow_down.png" in qss
+    assert "chevron_down.png" in qss
+
+    # 3. Opening RadialMenu auto-hides ChatBubble, and opening ChatBubble closes RadialMenu
+    bus = EventBus()
+    cfg = make_config()
+    renderer = SpriteRenderer(sprites_dir=sprites_dir, scale=1.0)
+    win = PetWindow(bus, renderer, cfg)
+    bubble = ChatBubble(bus, cfg)
+    try:
+        bubble.open_input()
+        assert bubble.isVisible() is True
+
+        origin = win.pos()
+        win.mousePressEvent(
+            QMouseEvent(
+                QEvent.Type.MouseButtonPress,
+                QPointF(64, 64),
+                QPointF(origin + QPoint(64, 64)),
+                Qt.MouseButton.RightButton,
+                Qt.MouseButton.RightButton,
+                Qt.KeyboardModifier.NoModifier,
+            )
+        )
+        assert win.radial_menu.isVisible() is True
+        assert bubble.isVisible() is False
+
+        # Re-opening chat input closes radial menu so they never overlap
+        bus.emit_nowait(EventName.OPEN_CHAT_INPUT, None)
+        assert bubble.isVisible() is True
+        assert win.radial_menu.isVisible() is False
+    finally:
+        bubble.cleanup()
+        bubble.close()
+        win.cleanup()
+        win.close()
         qapp.processEvents()

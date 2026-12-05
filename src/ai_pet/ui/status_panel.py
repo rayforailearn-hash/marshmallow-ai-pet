@@ -55,6 +55,7 @@ from ai_pet.core.event_bus import (
     UpdateMemoryPayload,
     VolumePayload,
 )
+from ai_pet.ui.style_helpers import build_input_controls_qss
 
 _TODO_ID_ROLE = Qt.ItemDataRole.UserRole
 _TODO_STATUS_ROLE = Qt.ItemDataRole.UserRole + 1
@@ -503,7 +504,7 @@ class StatusPanel(QWidget):
         self.setWindowTitle(f"{config.pet.name} — 伴侶狀態面板")
         self.setMinimumSize(400, 520)
         self.resize(430, 590)
-        self.setStyleSheet(_PANEL_STYLESHEET)
+        self.setStyleSheet(_PANEL_STYLESHEET + build_input_controls_qss())
 
         root_layout = QVBoxLayout(self)
         root_layout.setContentsMargins(14, 14, 14, 14)

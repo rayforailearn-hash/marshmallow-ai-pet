@@ -332,10 +332,10 @@ def _draw_action_icon(
 class RadialMenu(QWidget):
     """Floating Orbit Bubble radial menu (Style 2) with outer-arc submenus (Option B)."""
 
-    _CANVAS_SIZE: int = 412
-    _MAIN_RADIUS: float = 92.0
+    _CANVAS_SIZE: int = 456
+    _MAIN_RADIUS: float = 112.0
     _MAIN_BUBBLE_R: float = 29.0
-    _SUB_RADIUS: float = 152.0
+    _SUB_RADIUS: float = 174.0
     _SUB_BUBBLE_R: float = 26.0
     _EDGE_MARGIN: int = 10
     _OPEN_ANIM_DURATION_S: float = 0.18

@@ -47,6 +47,7 @@ class EventName(StrEnum):
     TOGGLE_DND = "toggle_dnd"
     DND_CHANGED = "dnd_changed"
     OPEN_CHAT_INPUT = "open_chat_input"
+    RADIAL_MENU_OPENED = "radial_menu_opened"
     OPEN_STATUS_PANEL = "open_status_panel"
     OPEN_SETTINGS = "open_settings"
     APP_QUIT_REQUESTED = "app_quit_requested"

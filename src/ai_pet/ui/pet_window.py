@@ -273,6 +273,7 @@ class PetWindow(QWidget):
             self._event_bus.subscribe(EventName.FEED_PET, self._on_feed_pet),
             self._event_bus.subscribe(EventName.LANGUAGE_CHANGED, self._on_language_changed),
             self._event_bus.subscribe(EventName.SKIN_CHANGED, self._on_skin_changed),
+            self._event_bus.subscribe(EventName.OPEN_CHAT_INPUT, self._on_close_radial_menu),
         ]
 
         self._update_window_mask()
@@ -588,6 +589,7 @@ class PetWindow(QWidget):
         if self._radial_menu.isVisible():
             self._radial_menu.close_menu()
             return
+        self._event_bus.emit_nowait(EventName.RADIAL_MENU_OPENED, None)
         self._radial_menu.open_around(
             self.frameGeometry(),
             current_state=self._current_fsm_state,
@@ -747,6 +749,10 @@ class PetWindow(QWidget):
         self._current_skin = "flocked_3d" if str(skin).strip().lower() == "flocked_3d" else "storybook"
         self._radial_menu.set_skin(self._current_skin)
         self.refresh_sprites()
+
+    def _on_close_radial_menu(self, _payload: Any) -> None:
+        if not self._cleaned_up:
+            self._radial_menu.close_menu()
 
     # ------------------------------------------------------------------
     # Qt event overrides

@@ -44,6 +44,7 @@ from ai_pet.core.event_bus import (
     SkinChangedPayload,
 )
 from ai_pet.ui.radial_menu import RADIAL_ACTION_LABELS
+from ai_pet.ui.style_helpers import build_input_controls_qss
 
 _SKIN_KEYS: tuple[str, ...] = ("storybook", "flocked_3d")
 
@@ -372,7 +373,7 @@ class SettingsDialog(QWidget):
         self.setWindowFlags(Qt.WindowType.Window | Qt.WindowType.WindowStaysOnTopHint)
         self.setMinimumSize(460, 520)
         self.resize(520, 580)
-        self.setStyleSheet(_SETTINGS_STYLESHEET)
+        self.setStyleSheet(_SETTINGS_STYLESHEET + build_input_controls_qss())
 
         root = QVBoxLayout(self)
         root.setContentsMargins(14, 14, 14, 14)
