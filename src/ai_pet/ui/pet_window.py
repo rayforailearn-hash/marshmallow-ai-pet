@@ -31,6 +31,7 @@ from ai_pet.core.event_bus import (
     EventBus,
     EventName,
     FeedPetPayload,
+    LanguageChangedPayload,
     PetInteractionPayload,
     PetPettedPayload,
     PositionPayload,
@@ -39,6 +40,49 @@ from ai_pet.core.event_bus import (
     TogglePayload,
     UserMessagePayload,
 )
+
+_CONTEXT_MENU_I18N: dict[str, dict[str, str]] = {
+    "zh_TW": {
+        "open_chat_input": "開啟對話氣泡",
+        "translate_clipboard": "翻譯剪貼簿",
+        "summarize_clipboard": "摘要剪貼簿",
+        "system_stats": "查詢系統狀態",
+        "start_pomodoro": "{mins} 分鐘番茄鐘",
+        "pomodoro_title": "專注番茄鐘",
+        "feed_pet": "餵小餅乾",
+        "nap_requested": "休息小睡",
+        "wake_requested": "叫醒小夥伴",
+        "open_status_panel": "伴侶狀態面板",
+        "toggle_dnd": "切換勿擾模式",
+        "reset_position": "復位至螢幕中央",
+        "quit": "安全退出",
+        "prompt_translate": "請幫我翻譯目前剪貼簿裡的文字，並把結果寫回剪貼簿",
+        "prompt_summarize": "請幫我摘要目前剪貼簿裡的重點內容",
+        "prompt_system_stats": "幫我查看目前電腦的系統資源狀態",
+    },
+    "en": {
+        "open_chat_input": "Open Chat Bubble",
+        "translate_clipboard": "Translate Clipboard",
+        "summarize_clipboard": "Summarize Clipboard",
+        "system_stats": "Check System Status",
+        "start_pomodoro": "{mins}m Pomodoro",
+        "pomodoro_title": "Focus Pomodoro",
+        "feed_pet": "Feed Cookie",
+        "nap_requested": "Take a Nap",
+        "wake_requested": "Wake Up",
+        "open_status_panel": "Companion Status Panel",
+        "toggle_dnd": "Toggle Do Not Disturb",
+        "reset_position": "Reset to Screen Center",
+        "quit": "Quit Safely",
+        "prompt_translate": "Please translate the text currently in my clipboard and write the result back to the clipboard.",
+        "prompt_summarize": "Please summarize the key points of the text currently in my clipboard.",
+        "prompt_system_stats": "Please check my computer's current system resource status.",
+    },
+}
+
+
+def _normalize_language(lang: str | None) -> str:
+    return "en" if str(lang or "").strip().lower().startswith("en") else "zh_TW"
 from ai_pet.ui.particle_overlay import ParticleOverlay
 from ai_pet.ui.sprite_renderer import SpriteRenderer
 
@@ -199,8 +243,9 @@ class PetWindow(QWidget):
         self._micro_anim_timer.setInterval(self._MICRO_TIMER_INTERVAL_MS)
         self._micro_anim_timer.timeout.connect(self._on_micro_anim_tick)
 
-        # Active context menu reference
+        # Active context menu reference & language
         self._context_menu: QMenu | None = None
+        self._language: str = _normalize_language(getattr(config.pet, "language", "zh_TW"))
 
         # Non-blocking sprite frame QTimer
         self._anim_timer = QTimer(self)
@@ -215,6 +260,7 @@ class PetWindow(QWidget):
             self._event_bus.subscribe(EventName.RESET_POSITION, self._on_reset_position),
             self._event_bus.subscribe(EventName.SHOW_REPLY, self._on_show_reply),
             self._event_bus.subscribe(EventName.FEED_PET, self._on_feed_pet),
+            self._event_bus.subscribe(EventName.LANGUAGE_CHANGED, self._on_language_changed),
         ]
 
         self._update_window_mask()
@@ -374,6 +420,15 @@ class PetWindow(QWidget):
             key=lambda scr: _squared_distance_to_rect(pet_center, scr.availableGeometry()),
         )
 
+    @property
+    def language(self) -> str:
+        return self._language
+
+    def set_language(self, language: str) -> str:
+        """Switch right-click context menu labels to `zh_TW` or `en`."""
+        self._language = _normalize_language(language)
+        return self._language
+
     def update_config(self, config: AppConfig) -> None:
         """Apply updated runtime configuration (e.g., default Pomodoro minutes in context menu)."""
         self._config = config
@@ -440,53 +495,54 @@ class PetWindow(QWidget):
             1,
             int(getattr(self._config.assistant, "default_pomodoro_minutes", 25)),
         )
+        strings = _CONTEXT_MENU_I18N.get(self._language, _CONTEXT_MENU_I18N["zh_TW"])
 
         action_specs: list[tuple[str, str, EventName, Any]] = [
-            ("open_chat_input", "開啟對話氣泡", EventName.OPEN_CHAT_INPUT, None),
+            ("open_chat_input", strings["open_chat_input"], EventName.OPEN_CHAT_INPUT, None),
             (
                 "translate_clipboard",
-                "翻譯剪貼簿",
+                strings["translate_clipboard"],
                 EventName.USER_MESSAGE,
                 UserMessagePayload(
-                    text="請幫我翻譯目前剪貼簿裡的文字，並把結果寫回剪貼簿",
+                    text=strings["prompt_translate"],
                     quick_action="translate_clipboard",
                 ),
             ),
             (
                 "summarize_clipboard",
-                "摘要剪貼簿",
+                strings["summarize_clipboard"],
                 EventName.USER_MESSAGE,
                 UserMessagePayload(
-                    text="請幫我摘要目前剪貼簿裡的重點內容",
+                    text=strings["prompt_summarize"],
                     quick_action="summarize_clipboard",
                 ),
             ),
             (
                 "system_stats",
-                "查詢系統狀態",
+                strings["system_stats"],
                 EventName.USER_MESSAGE,
                 UserMessagePayload(
-                    text="幫我查看目前電腦的系統資源狀態",
+                    text=strings["prompt_system_stats"],
                     quick_action="system_stats",
                 ),
             ),
             (
                 "start_pomodoro",
-                f"{default_pomodoro_mins} 分鐘番茄鐘",
+                strings["start_pomodoro"].format(mins=default_pomodoro_mins),
                 EventName.CREATE_TODO,
                 CreateTodoPayload(
-                    title="專注番茄鐘",
+                    title=strings["pomodoro_title"],
                     kind="pomodoro",
                     due_minutes=default_pomodoro_mins,
                 ),
             ),
-            ("feed_pet", "餵小餅乾", EventName.FEED_PET, FeedPetPayload(snack="cookie")),
-            ("nap_requested", "休息小睡", EventName.NAP_REQUESTED, None),
-            ("wake_requested", "叫醒小夥伴", EventName.WAKE_REQUESTED, None),
-            ("open_status_panel", "伴侶狀態面板", EventName.OPEN_STATUS_PANEL, None),
-            ("toggle_dnd", "切換勿擾模式", EventName.TOGGLE_DND, TogglePayload(enabled=None)),
-            ("reset_position", "復位至螢幕中央", EventName.RESET_POSITION, None),
-            ("quit", "安全退出", EventName.APP_QUIT_REQUESTED, None),
+            ("feed_pet", strings["feed_pet"], EventName.FEED_PET, FeedPetPayload(snack="cookie")),
+            ("nap_requested", strings["nap_requested"], EventName.NAP_REQUESTED, None),
+            ("wake_requested", strings["wake_requested"], EventName.WAKE_REQUESTED, None),
+            ("open_status_panel", strings["open_status_panel"], EventName.OPEN_STATUS_PANEL, None),
+            ("toggle_dnd", strings["toggle_dnd"], EventName.TOGGLE_DND, TogglePayload(enabled=None)),
+            ("reset_position", strings["reset_position"], EventName.RESET_POSITION, None),
+            ("quit", strings["quit"], EventName.APP_QUIT_REQUESTED, None),
         ]
 
         for idx, (key, label, event_name, payload) in enumerate(action_specs):
@@ -624,6 +680,19 @@ class PetWindow(QWidget):
         if self._cleaned_up:
             return
         self.trigger_micro_animation("eat")
+
+    def _on_language_changed(self, payload: Any) -> None:
+        if self._cleaned_up:
+            return
+        if isinstance(payload, LanguageChangedPayload):
+            raw = payload.language
+        elif isinstance(payload, str):
+            raw = payload
+        elif hasattr(payload, "language"):
+            raw = str(getattr(payload, "language", "zh_TW"))
+        else:
+            return
+        self.set_language(raw)
 
     # ------------------------------------------------------------------
     # Qt event overrides

@@ -473,7 +473,15 @@ def create_app_components(
     tray._on_mute_changed(MuteChangedPayload(muted=initial_muted))
     status_panel._on_mute_changed(MuteChangedPayload(muted=initial_muted))
     status_panel._on_volume_changed(VolumePayload(volume=initial_volume))
+
+    resolved_config.pet.language = initial_language  # type: ignore[assignment]
+    nurturing.set_language(initial_language)
+    scheduler.set_language(initial_language)
     status_panel.set_language(initial_language)
+    settings_dialog.set_language(initial_language)
+    chat_bubble.set_language(initial_language)
+    tray.set_language(initial_language)
+    window.set_language(initial_language)
 
     window.position_changed.connect(chat_bubble.reposition_near)
     chat_bubble.reposition_near(window.frameGeometry())
@@ -647,6 +655,7 @@ def create_app_components(
         orchestrator.update_config(new_cfg)
         sound_manager.update_config(new_cfg)
         status_panel.update_config(new_cfg)
+        chat_bubble.update_config(new_cfg)
         tray.update_config(new_cfg)
         window.update_config(new_cfg)
         fullscreen_monitor.reconfigure(
@@ -658,6 +667,13 @@ def create_app_components(
             hotkey_chat=new_cfg.assistant.hotkey_chat,
             hotkey_todo=new_cfg.assistant.hotkey_todo,
         )
+        if components.ui_language != new_cfg.pet.language:
+            components.ui_language = new_cfg.pet.language
+            settings_repo.set("ui_language", new_cfg.pet.language)
+            await event_bus.publish(
+                EventName.LANGUAGE_CHANGED,
+                LanguageChangedPayload(language=new_cfg.pet.language),
+            )
         if components.sound_volume != new_cfg.sound.volume:
             components.sound_volume = new_cfg.sound.volume
             settings_repo.set("sound_volume", new_cfg.sound.volume)
@@ -678,6 +694,7 @@ def create_app_components(
             return
         next_lang = "en" if str(raw).strip().lower().startswith("en") else "zh_TW"
         components.ui_language = next_lang
+        components.config.pet.language = next_lang  # type: ignore[assignment]
         settings_repo.set("ui_language", next_lang)
         await event_bus.publish(
             EventName.LANGUAGE_CHANGED,

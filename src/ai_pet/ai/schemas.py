@@ -57,6 +57,7 @@ class PetAgentDeps:
     trait_organizer: int = 0
     memories: list[str] = field(default_factory=list)
     quiet_hours: tuple[str, str] = ("00:30", "07:30")
+    language: str = "zh_TW"
     quick_action: str | None = None
     used_tools: list[str] = field(default_factory=list)
     used_traits: list[str] = field(default_factory=list)

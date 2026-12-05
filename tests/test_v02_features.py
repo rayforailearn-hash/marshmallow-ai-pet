@@ -697,7 +697,7 @@ async def test_status_panel_bilingual_language_toggle_and_persistence(
             )
         )
 
-        # Click toggle -> switch to English
+        # Click toggle -> switch ALL windows, menus, and core replies to English
         panel.language_button.click()
         await asyncio.sleep(0.05)
 
@@ -713,11 +713,52 @@ async def test_status_panel_bilingual_language_toggle_and_persistence(
         assert "[Done]" in panel.todo_list.item(0).text()
         assert "[Preference ★★★]" in panel.memory_list.item(0).text()
         assert panel.language_button.text() == "🌐 中文"
+
+        # SettingsDialog switched all 4 tabs & buttons to English
+        dlg = comp1.settings_dialog
+        assert dlg.language == "en"
+        assert dlg.tabs.tabText(0) == "Appearance & Schedule"
+        assert dlg.tabs.tabText(1) == "AI Model"
+        assert dlg.tabs.tabText(2) == "Assistant & Hotkeys"
+        assert dlg.tabs.tabText(3) == "Sound & DND"
+        assert dlg.save_button.text() == "Save & Apply"
+
+        # ChatBubble switched buttons & emotion labels to English
+        bubble = comp1.chat_bubble
+        assert bubble.language == "en"
+        assert bubble.send_button.text() == "Send"
+        assert bubble.translate_button.text() == "Translate Clipboard"
+        assert bubble.summarize_button.text() == "Summarize Clipboard"
+        assert bubble.system_stats_button.text() == "System Status"
+        assert bubble.copy_button.text() == "Copy"
+
+        # MarshmallowTray switched menu items to English
+        tray = comp1.tray
+        assert tray.language == "en"
+        assert tray.actions_map["toggle_visibility"].text() == "Show / Hide Pet"
+        assert tray.actions_map["open_settings"].text() == "Settings"
+        assert tray.actions_map["quit"].text() == "Quit Safely"
+
+        # PetWindow right-click menu switched to English
+        assert comp1.window.language == "en"
+        ctx_menu = comp1.window.create_context_menu()
+        ctx_labels = {act.objectName(): act.text() for act in ctx_menu.actions() if act.objectName()}
+        assert ctx_labels["open_chat_input"] == "Open Chat Bubble"
+        assert ctx_labels["feed_pet"] == "Feed Cookie"
+        assert ctx_labels["open_status_panel"] == "Companion Status Panel"
+        ctx_menu.close()
+
+        # AI System Prompt reflects English mode
+        from ai_pet.ai.prompt import build_system_prompt
+        from ai_pet.ai.schemas import PetAgentDeps
+
+        en_prompt = build_system_prompt(PetAgentDeps(language="en"))
+        assert "**English**" in en_prompt
     finally:
         shutdown_components(comp1, stop_loop=False)
         qapp.processEvents()
 
-    # Session 2: reopen same SQLite DB -> English preference restored automatically!
+    # Session 2: reopen same SQLite DB -> English preference restored across ALL UI surfaces!
     comp2 = create_app_components(
         config=AppConfig(),
         app=qapp,
@@ -730,16 +771,23 @@ async def test_status_panel_bilingual_language_toggle_and_persistence(
     try:
         assert comp2.ui_language == "en"
         assert comp2.status_panel.language == "en"
+        assert comp2.settings_dialog.language == "en"
+        assert comp2.chat_bubble.language == "en"
+        assert comp2.tray.language == "en"
+        assert comp2.window.language == "en"
         assert comp2.status_panel.tab_widget.tabText(0) == "Status & Todos"
+        assert comp2.settings_dialog.tabs.tabText(1) == "AI Model"
 
-        # Switch back to zh_TW via EventBus
+        # Switch back to zh_TW via EventBus -> every component returns to Chinese
         await comp2.event_bus.publish(
             EventName.SET_LANGUAGE,
             LanguageChangedPayload(language="zh_TW"),
         )
         assert comp2.ui_language == "zh_TW"
-        assert comp2.status_panel.language == "zh_TW"
         assert comp2.status_panel.tab_widget.tabText(0) == "狀態與待辦"
+        assert comp2.settings_dialog.tabs.tabText(1) == "AI 模型"
+        assert comp2.chat_bubble.send_button.text() == "送出"
+        assert comp2.tray.actions_map["open_settings"].text() == "設定"
     finally:
         shutdown_components(comp2, stop_loop=False)
         qapp.processEvents()

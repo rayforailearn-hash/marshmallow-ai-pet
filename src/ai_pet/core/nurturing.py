@@ -15,6 +15,7 @@ from ai_pet.core.event_bus import (
     EventBus,
     EventName,
     FeedPetPayload,
+    LanguageChangedPayload,
     LevelUpPayload,
     PetPettedPayload,
     PomodoroPayload,
@@ -45,6 +46,14 @@ _SNACK_LABELS: dict[str, str] = {
     "treat": "肉乾點心",
     "puffs": "小泡芙點心",
     "fish": "小魚乾",
+}
+_SNACK_LABELS_EN: dict[str, str] = {
+    "cookie": "crispy cookie",
+    "biscuit": "biscuit",
+    "bone": "bone biscuit",
+    "treat": "tasty treat",
+    "puffs": "cream puffs",
+    "fish": "dried fish snack",
 }
 
 
@@ -111,6 +120,12 @@ class NurturingEngine:
             self._profile_repo.save(self._profile)
         self._last_pet_at: datetime | None = self._load_saved_timestamp(_SETTING_LAST_PET_AT)
         self._last_feed_at: datetime | None = self._load_saved_timestamp(_SETTING_LAST_FEED_AT)
+        self._language: str = "zh_TW"
+
+    def set_language(self, language: str) -> str:
+        """Switch built-in petting/feeding bubble replies between `'zh_TW'` and `'en'`."""
+        self._language = "en" if str(language or "").strip().lower().startswith("en") else "zh_TW"
+        return self._language
 
     def _load_saved_timestamp(self, key: str) -> datetime | None:
         if self._settings_repo is None:
@@ -346,10 +361,15 @@ class NurturingEngine:
             self._last_pet_at is not None
             and _elapsed_seconds(self._last_pet_at, ref_now) < self._pet_cooldown_s
         ):
+            cooldown_msg = (
+                f"Hehe~ {self._profile.name} is still savoring those head pats! Pet me again in a little bit!"
+                if self._language == "en"
+                else f"呼呼～剛剛才被摸過頭呢，{self._profile.name}還在回味中，過一下再摸摸我吧！"
+            )
             await self._event_bus.publish(
                 EventName.SHOW_REPLY,
                 ShowReplyPayload(
-                    reply=f"呼呼～剛剛才被摸過頭呢，{self._profile.name}還在回味中，過一下再摸摸我吧！",
+                    reply=cooldown_msg,
                     emotion="happy",
                     action="nod",
                     xp_delta=0,
@@ -375,12 +395,18 @@ class NurturingEngine:
         )
         if leveled_up:
             reply_text = (
-                f"耶！被主人摸摸頭好幸福，{self._profile.name}升級到 Lv.{self._profile.level} 啦！"
+                f"Yay! Those head pats feel amazing—{self._profile.name} leveled up to Lv.{self._profile.level}!"
+                if self._language == "en"
+                else f"耶！被主人摸摸頭好幸福，{self._profile.name}升級到 Lv.{self._profile.level} 啦！"
             )
             emotion = "excited"
             action = "cheer"
         else:
-            reply_text = f"呼呼～好舒服！{self._profile.name}最喜歡主人摸摸頭了！"
+            reply_text = (
+                f"Hehe~ So cozy! {self._profile.name} loves your head pats!"
+                if self._language == "en"
+                else f"呼呼～好舒服！{self._profile.name}最喜歡主人摸摸頭了！"
+            )
             emotion = "happy"
             action = "bounce"
 
@@ -407,10 +433,15 @@ class NurturingEngine:
             self._last_feed_at is not None
             and _elapsed_seconds(self._last_feed_at, ref_now) < self._feed_cooldown_s
         ):
+            full_msg = (
+                f"Hehe~ {self._profile.name}'s tummy is still full! Let's have snacks later!"
+                if self._language == "en"
+                else f"呼呼～{self._profile.name}小肚子還飽飽的，晚點再吃點心吧！"
+            )
             await self._event_bus.publish(
                 EventName.SHOW_REPLY,
                 ShowReplyPayload(
-                    reply=f"呼呼～{self._profile.name}小肚子還飽飽的，晚點再吃點心吧！",
+                    reply=full_msg,
                     emotion="neutral",
                     action="none",
                     xp_delta=0,
@@ -421,7 +452,8 @@ class NurturingEngine:
         self._last_feed_at = ref_now
         self._save_timestamp(_SETTING_LAST_FEED_AT, ref_now)
         snack_key = str(snack).strip() or "cookie"
-        snack_label = _SNACK_LABELS.get(snack_key.lower(), snack_key)
+        snack_map = _SNACK_LABELS_EN if self._language == "en" else _SNACK_LABELS
+        snack_label = snack_map.get(snack_key.lower(), snack_key)
         leveled_up, xp_delta, mood_delta, energy_delta = self._apply_deltas_and_persist(
             event_type="feed",
             detail=f"snack={snack_key}",
@@ -438,11 +470,17 @@ class NurturingEngine:
         )
         if leveled_up:
             reply_text = (
-                f"喀滋喀滋～{snack_label}超好吃！{self._profile.name}元氣滿滿升級到 Lv.{self._profile.level} 啦！"
+                f"Crunch crunch~ That {snack_label} was delicious! {self._profile.name} leveled up to Lv.{self._profile.level}!"
+                if self._language == "en"
+                else f"喀滋喀滋～{snack_label}超好吃！{self._profile.name}元氣滿滿升級到 Lv.{self._profile.level} 啦！"
             )
             emotion = "excited"
         else:
-            reply_text = f"喀滋喀滋～謝謝主人的{snack_label}！{self._profile.name}體力恢復好多喔！"
+            reply_text = (
+                f"Crunch crunch~ Thank you for the {snack_label}! {self._profile.name} feels so energized!"
+                if self._language == "en"
+                else f"喀滋喀滋～謝謝主人的{snack_label}！{self._profile.name}體力恢復好多喔！"
+            )
             emotion = "happy"
 
         await self._event_bus.publish(
@@ -587,10 +625,16 @@ class NurturingEngine:
                 title=title,
             )
             label = f"「{title}」" if title else ""
+            en_label = f' "{title}"' if title else ""
+            done_reply = (
+                f"Yay! Completed {duration}-minute Pomodoro{en_label}! Awesome focus—time to stretch!"
+                if self._language == "en"
+                else f"耶！完成 {duration} 分鐘番茄鐘{label}，主人超棒的！起來伸個懶腰吧！"
+            )
             await self._event_bus.publish(
                 EventName.SHOW_REPLY,
                 ShowReplyPayload(
-                    reply=f"耶！完成 {duration} 分鐘番茄鐘{label}，主人超棒的！起來伸個懶腰吧！",
+                    reply=done_reply,
                     emotion="proud",
                     action="cheer",
                     xp_delta=xp_delta,
@@ -600,11 +644,20 @@ class NurturingEngine:
         async def _on_open_status_panel(_payload: Any) -> None:
             await self.emit_stats()
 
+        def _on_language_changed(payload: Any) -> None:
+            if isinstance(payload, LanguageChangedPayload):
+                self.set_language(payload.language)
+            elif isinstance(payload, str):
+                self.set_language(payload)
+            elif hasattr(payload, "language"):
+                self.set_language(str(getattr(payload, "language", "zh_TW")))
+
         return [
             self._event_bus.subscribe(EventName.PET_PETTED, _on_pet_petted),
             self._event_bus.subscribe(EventName.FEED_PET, _on_feed_pet),
             self._event_bus.subscribe(EventName.POMODORO_COMPLETED, _on_pomodoro_completed),
             self._event_bus.subscribe(EventName.OPEN_STATUS_PANEL, _on_open_status_panel),
+            self._event_bus.subscribe(EventName.LANGUAGE_CHANGED, _on_language_changed),
         ]
 
 

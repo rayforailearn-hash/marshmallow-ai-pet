@@ -18,6 +18,7 @@ from ai_pet.core.event_bus import (
     DndChangedPayload,
     EventBus,
     EventName,
+    LanguageChangedPayload,
     PomodoroPayload,
     RequestStatePayload,
     ShowReplyPayload,
@@ -97,6 +98,7 @@ class Scheduler:
         self._now_provider = now_provider if now_provider is not None else datetime.now
 
         self._dnd_enabled: bool = False
+        self._language: str = "zh_TW"
         self._running: bool = False
         self._reminder_task: asyncio.Task[None] | None = None
         self._decay_task: asyncio.Task[None] | None = None
@@ -128,6 +130,11 @@ class Scheduler:
             self._sit_reminder_minutes = max(0, int(sit_reminder_minutes))
         if quiet_hours is not None and len(quiet_hours) == 2:
             self._quiet_hours = (str(quiet_hours[0]), str(quiet_hours[1]))
+
+    def set_language(self, language: str) -> str:
+        """Switch scheduler notification/care language between `'zh_TW'` and `'en'`."""
+        self._language = "en" if str(language or "").strip().lower().startswith("en") else "zh_TW"
+        return self._language
 
     def _in_quiet_hours(self, ref_now: datetime) -> bool:
         return is_time_in_quiet_hours(self._quiet_hours, now=ref_now)
@@ -343,6 +350,7 @@ class Scheduler:
                 )
                 due_label = due_at.strftime("%H:%M") if due_at is not None else ""
                 due_hint = f"（預計 {due_label} 結束）" if due_label else ""
+                en_due_hint = f" (ends at {due_label})" if due_label else ""
                 await self._event_bus.publish(
                     EventName.REQUEST_STATE,
                     RequestStatePayload(
@@ -352,13 +360,19 @@ class Scheduler:
                     ),
                 )
                 pet_name = getattr(self._nurturing_engine.profile, "name", "棉花糖")
+                start_msg = (
+                    f'🍅 {duration}-min Pomodoro "{record.title}" started{en_due_hint}! '
+                    f"{pet_name} put on glasses and sat at the desk to study with you!"
+                    if self._language == "en"
+                    else (
+                        f"🍅 {duration} 分鐘「{record.title}」開始計時囉{due_hint}！"
+                        f"{pet_name}戴上小眼鏡坐到書桌前陪你一起專心看書，時間到會叫你喔！"
+                    )
+                )
                 await self._event_bus.publish(
                     EventName.SHOW_REPLY,
                     ShowReplyPayload(
-                        reply=(
-                            f"🍅 {duration} 分鐘「{record.title}」開始計時囉{due_hint}！"
-                            f"{pet_name}戴上小眼鏡坐到書桌前陪你一起專心看書，時間到會叫你喔！"
-                        ),
+                        reply=start_msg,
                         emotion="happy",
                         action="nod",
                         xp_delta=0,
@@ -422,6 +436,14 @@ class Scheduler:
         def _reset_care_timer(_payload: Any) -> None:
             self._last_sit_care_at = self._now_provider()
 
+        def _on_language_changed(payload: Any) -> None:
+            if isinstance(payload, LanguageChangedPayload):
+                self.set_language(payload.language)
+            elif isinstance(payload, str):
+                self.set_language(payload)
+            elif hasattr(payload, "language"):
+                self.set_language(str(getattr(payload, "language", "zh_TW")))
+
         return [
             self._event_bus.subscribe(EventName.REQUEST_TODOS, _on_request_todos),
             self._event_bus.subscribe(EventName.OPEN_STATUS_PANEL, _on_open_status_panel),
@@ -432,6 +454,7 @@ class Scheduler:
             self._event_bus.subscribe(EventName.DND_CHANGED, _on_dnd_changed),
             self._event_bus.subscribe(EventName.NAP_REQUESTED, _reset_care_timer),
             self._event_bus.subscribe(EventName.POMODORO_COMPLETED, _reset_care_timer),
+            self._event_bus.subscribe(EventName.LANGUAGE_CHANGED, _on_language_changed),
         ]
 
     async def _reminder_loop(self) -> None:

@@ -190,6 +190,7 @@ class AgentOrchestrator:
             trait_organizer=int(getattr(profile, "trait_organizer", 0)),
             memories=memories,
             quiet_hours=quiet_hours,
+            language=str(getattr(self._config.pet, "language", "zh_TW")),
             quick_action=quick_action,
             event_bus=self._event_bus,
             config=self._config,

@@ -14,9 +14,37 @@ from ai_pet.core.event_bus import (
     DndChangedPayload,
     EventBus,
     EventName,
+    LanguageChangedPayload,
     MuteChangedPayload,
     TogglePayload,
 )
+
+_TRAY_I18N: dict[str, dict[str, str]] = {
+    "zh_TW": {
+        "tooltip": "{name} — 桌面 AI 小夥伴",
+        "toggle_visibility": "顯示 / 隱藏寵物",
+        "reset_position": "復位至螢幕中央",
+        "toggle_dnd": "勿擾模式",
+        "toggle_mute": "靜音模式",
+        "open_status_panel": "伴侶狀態面板",
+        "open_settings": "設定",
+        "quit": "安全退出",
+    },
+    "en": {
+        "tooltip": "{name} — Desktop AI Companion",
+        "toggle_visibility": "Show / Hide Pet",
+        "reset_position": "Reset to Screen Center",
+        "toggle_dnd": "Do Not Disturb",
+        "toggle_mute": "Mute Sounds",
+        "open_status_panel": "Companion Status Panel",
+        "open_settings": "Settings",
+        "quit": "Quit Safely",
+    },
+}
+
+
+def _normalize_language(lang: str | None) -> str:
+    return "en" if str(lang or "").strip().lower().startswith("en") else "zh_TW"
 
 
 def _create_default_tray_icon() -> QIcon:
@@ -122,7 +150,7 @@ class MarshmallowTray(QObject):
             icon if (icon is not None and not icon.isNull()) else _create_default_tray_icon()
         )
         self._tray_icon = QSystemTrayIcon(resolved_icon, self)
-        self._tray_icon.setToolTip(f"{config.pet.name} — 桌面 AI 小夥伴")
+        self._language: str = _normalize_language(getattr(config.pet, "language", "zh_TW"))
 
         self._menu = QMenu()
         self._actions_map: dict[str, QAction] = self._build_menu(self._menu)
@@ -132,13 +160,34 @@ class MarshmallowTray(QObject):
         self._unsubscribers: list[Callable[[], None]] = [
             self._event_bus.subscribe(EventName.DND_CHANGED, self._on_dnd_changed),
             self._event_bus.subscribe(EventName.MUTE_CHANGED, self._on_mute_changed),
+            self._event_bus.subscribe(EventName.LANGUAGE_CHANGED, self._on_language_changed),
         ]
+        self._apply_language()
+
+    @property
+    def language(self) -> str:
+        return self._language
+
+    def set_language(self, language: str) -> str:
+        """Switch tray tooltip and all menu item labels to `zh_TW` or `en`."""
+        self._language = _normalize_language(language)
+        if not self._cleaned_up:
+            self._apply_language()
+        return self._language
+
+    def _apply_language(self) -> None:
+        strings = _TRAY_I18N.get(self._language, _TRAY_I18N["zh_TW"])
+        self._tray_icon.setToolTip(strings["tooltip"].format(name=self._config.pet.name))
+        for key, action in self._actions_map.items():
+            label = strings.get(key)
+            if label:
+                action.setText(label)
 
     def update_config(self, config: AppConfig) -> None:
         """Apply updated pet name to the system tray tooltip."""
         self._config = config
         if not self._cleaned_up:
-            self._tray_icon.setToolTip(f"{config.pet.name} — 桌面 AI 小夥伴")
+            self._apply_language()
 
     def _build_menu(self, menu: QMenu) -> dict[str, QAction]:
         actions: dict[str, QAction] = {}
@@ -253,6 +302,19 @@ class MarshmallowTray(QObject):
             blocker = QSignalBlocker(mute_action)
             mute_action.setChecked(bool(muted))
             del blocker
+
+    def _on_language_changed(self, payload: Any) -> None:
+        if self._cleaned_up:
+            return
+        if isinstance(payload, LanguageChangedPayload):
+            raw = payload.language
+        elif isinstance(payload, str):
+            raw = payload
+        elif hasattr(payload, "language"):
+            raw = str(getattr(payload, "language", "zh_TW"))
+        else:
+            return
+        self.set_language(raw)
 
     @property
     def tray_icon(self) -> QSystemTrayIcon:

@@ -1,4 +1,4 @@
-"""Graphical Marshmallow Settings Window (FR-E02 / #12).
+"""Graphical Marshmallow Settings Window (FR-E02 / #12) with live zh_TW / en i18n.
 
 Opens on `EventName.OPEN_SETTINGS`, lets users configure Pet, AI Model, Assistant/Hotkeys,
 and Sound settings without editing YAML manually, and NEVER displays or writes API keys.
@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSignalBlocker, Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -31,21 +31,176 @@ from PySide6.QtWidgets import (
 from pydantic import ValidationError
 
 from ai_pet.config import AppConfig, is_api_key_configured
-from ai_pet.core.event_bus import EventBus, EventName, SettingsSavedPayload
-
-_PROVIDERS: tuple[tuple[str, str, str], ...] = (
-    ("deepseek", "DeepSeek", "DEEPSEEK_API_KEY"),
-    ("gemini", "Google Gemini", "GEMINI_API_KEY"),
-    ("openai", "OpenAI", "OPENAI_API_KEY"),
-    ("alibaba", "阿里雲 Qwen (DashScope)", "DASHSCOPE_API_KEY"),
-    ("ollama", "本機 Ollama（免金鑰）", "OLLAMA_API_KEY"),
-    ("openai_compatible", "自訂 OpenAI 相容端點", "OPENAI_API_KEY"),
+from ai_pet.core.event_bus import (
+    EventBus,
+    EventName,
+    LanguageChangedPayload,
+    SettingsSavedPayload,
 )
 
-_QUIET_SOUND_MODES: tuple[tuple[str, str], ...] = (
-    ("mute_all", "全靜音（互動與提醒皆靜音）"),
-    ("alerts_only", "僅靜音主動提醒（保留手動互動音效）"),
+_PROVIDER_KEYS: tuple[str, ...] = (
+    "deepseek",
+    "gemini",
+    "openai",
+    "alibaba",
+    "ollama",
+    "openai_compatible",
 )
+
+_QUIET_MODE_KEYS: tuple[str, ...] = ("mute_all", "alerts_only")
+
+_SETTINGS_I18N: dict[str, dict[str, str]] = {
+    "zh_TW": {
+        "window_title": "{name} — 偏好設定",
+        "header_title": "☁️ {name}偏好設定",
+        "close": "關閉",
+        "save": "儲存並套用",
+        "tab_pet": "外觀與作息",
+        "tab_llm": "AI 模型",
+        "tab_assistant": "小幫手與快捷鍵",
+        "tab_sound": "音效與免打擾",
+        # Pet tab
+        "lbl_pet_name": "寵物名稱",
+        "lbl_language": "介面語言",
+        "lbl_scale": "視窗縮放倍率",
+        "lbl_always_on_top": "置頂顯示",
+        "chk_always_on_top": "永遠顯示於最上層（Always on Top）",
+        "lbl_roaming": "自主漫步",
+        "chk_roaming": "允許閒置時自動在桌面漫步",
+        "lbl_quiet_hours": "夜間安靜時段",
+        "quiet_to": "至",
+        # LLM tab
+        "lbl_provider": "模型供應商",
+        "prov_deepseek": "DeepSeek (deepseek)",
+        "prov_gemini": "Google Gemini (gemini)",
+        "prov_openai": "OpenAI (openai)",
+        "prov_alibaba": "阿里雲 Qwen / DashScope (alibaba)",
+        "prov_ollama": "本機 Ollama（免金鑰） (ollama)",
+        "prov_openai_compatible": "自訂 OpenAI 相容端點 (openai_compatible)",
+        "lbl_model": "模型名稱",
+        "lbl_base_url": "自訂 Base URL",
+        "ph_base_url": "留空使用預設端點；Ollama 例：http://localhost:11434/v1",
+        "lbl_api_key_env": "金鑰環境變數名稱",
+        "lbl_key_status": "金鑰偵測狀態",
+        "key_ollama": "ℹ️ 本機 Ollama 模式無需外部 API 金鑰。",
+        "key_ok": "✅ 環境變數 {env} 已設定（出於安全考量不顯示金鑰內容）",
+        "key_missing": "⚠️ 尚未偵測到 {env}，請於根目錄 .env 填入後重啟或切換供應商。",
+        "unset": "(未填寫)",
+        "lbl_temperature": "溫度（Temperature）",
+        "lbl_timeout": "請求逾時",
+        "suf_seconds": " 秒",
+        "lbl_context_turns": "短期記憶輪數",
+        "suf_turns": " 輪",
+        # Assistant tab
+        "lbl_pomo_default": "預設番茄鐘時長",
+        "suf_minutes": " 分鐘",
+        "lbl_fs_dnd": "全螢幕免打擾",
+        "chk_fs_dnd": "偵測全螢幕遊戲／影片／簡報時自動免打擾",
+        "lbl_fs_hide": "全螢幕自動隱藏",
+        "chk_fs_hide": "全螢幕自動免打擾時暫時隱藏寵物視窗",
+        "lbl_hotkeys": "全域快捷鍵",
+        "chk_hotkeys": "啟用 Windows 全域快捷鍵喚醒",
+        "lbl_hotkey_chat": "對話喚醒快捷鍵",
+        "lbl_hotkey_todo": "面板喚醒快捷鍵",
+        "lbl_proactive_care": "主動關懷",
+        "chk_proactive_care": "啟用系統高負載與久坐伸展溫柔提醒",
+        "lbl_sit_reminder": "久坐提醒間隔",
+        "suf_sit_minutes": " 分鐘（0=停用）",
+        "wl_title": "安全白名單啟動項目（別名 → 本機路徑或 https:// 網址）",
+        "ph_wl_alias": "別名（如 docs）",
+        "ph_wl_target": "https://... 或本機檔案／資料夾路徑",
+        "btn_add": "新增",
+        "btn_remove": "移除",
+        # Sound tab
+        "lbl_sound_enabled": "音效總開關",
+        "chk_sound_enabled": "啟用輕量互動與提醒音效",
+        "lbl_sound_volume": "預設音量",
+        "lbl_sound_quiet": "夜間靜音",
+        "chk_sound_quiet": "夜間安靜時段遵守靜音規則",
+        "lbl_sound_quiet_mode": "夜間靜音模式",
+        "qmode_mute_all": "全靜音（互動與提醒皆靜音）",
+        "qmode_alerts_only": "僅靜音主動提醒（保留手動互動音效）",
+        # Validation / save banners
+        "validation_err": "設定驗證失敗（{loc}）：{msg}",
+        "saved_ok": "已儲存設定並即時套用完成！",
+        "saved_restart": "已儲存設定並套用！（部分外觀項目 {fields} 將於下次啟動完全生效）",
+    },
+    "en": {
+        "window_title": "{name} — Preferences",
+        "header_title": "☁️ {name} Preferences",
+        "close": "Close",
+        "save": "Save & Apply",
+        "tab_pet": "Appearance & Schedule",
+        "tab_llm": "AI Model",
+        "tab_assistant": "Assistant & Hotkeys",
+        "tab_sound": "Sound & DND",
+        # Pet tab
+        "lbl_pet_name": "Pet Name",
+        "lbl_language": "Interface Language",
+        "lbl_scale": "Window Scale",
+        "lbl_always_on_top": "Always on Top",
+        "chk_always_on_top": "Keep pet window above all normal windows",
+        "lbl_roaming": "Auto Roaming",
+        "chk_roaming": "Allow pet to stroll across desktop while idle",
+        "lbl_quiet_hours": "Quiet Hours",
+        "quiet_to": "to",
+        # LLM tab
+        "lbl_provider": "Model Provider",
+        "prov_deepseek": "DeepSeek (deepseek)",
+        "prov_gemini": "Google Gemini (gemini)",
+        "prov_openai": "OpenAI (openai)",
+        "prov_alibaba": "Alibaba Qwen / DashScope (alibaba)",
+        "prov_ollama": "Local Ollama (no key required) (ollama)",
+        "prov_openai_compatible": "Custom OpenAI-Compatible Endpoint (openai_compatible)",
+        "lbl_model": "Model Name",
+        "lbl_base_url": "Custom Base URL",
+        "ph_base_url": "Leave blank for default; e.g. http://localhost:11434/v1 for Ollama",
+        "lbl_api_key_env": "API Key Env Variable",
+        "lbl_key_status": "API Key Status",
+        "key_ollama": "ℹ️ Local Ollama mode does not require an external API key.",
+        "key_ok": "✅ Environment variable {env} is configured (secret value hidden for safety)",
+        "key_missing": "⚠️ {env} not detected. Set it in root .env and restart or switch provider.",
+        "unset": "(unset)",
+        "lbl_temperature": "Temperature",
+        "lbl_timeout": "Request Timeout",
+        "suf_seconds": " s",
+        "lbl_context_turns": "Short-Term Context",
+        "suf_turns": " turns",
+        # Assistant tab
+        "lbl_pomo_default": "Default Pomodoro",
+        "suf_minutes": " min",
+        "lbl_fs_dnd": "Fullscreen Auto-DND",
+        "chk_fs_dnd": "Auto enable DND during fullscreen games, videos, or presentations",
+        "lbl_fs_hide": "Hide on Fullscreen",
+        "chk_fs_hide": "Temporarily hide pet window during fullscreen Auto-DND",
+        "lbl_hotkeys": "Global Hotkeys",
+        "chk_hotkeys": "Enable Windows global wake-up hotkeys",
+        "lbl_hotkey_chat": "Chat Hotkey",
+        "lbl_hotkey_todo": "Status Panel Hotkey",
+        "lbl_proactive_care": "Proactive Care",
+        "chk_proactive_care": "Gentle alerts for sustained high load and stretch breaks",
+        "lbl_sit_reminder": "Stretch Interval",
+        "suf_sit_minutes": " min (0=off)",
+        "wl_title": "Whitelisted Launcher Items (alias → local path or https:// URL)",
+        "ph_wl_alias": "Alias (e.g. docs)",
+        "ph_wl_target": "https://... or local file/folder path",
+        "btn_add": "Add",
+        "btn_remove": "Remove",
+        # Sound tab
+        "lbl_sound_enabled": "Sound Effects",
+        "chk_sound_enabled": "Enable lightweight interaction & reminder sounds",
+        "lbl_sound_volume": "Default Volume",
+        "lbl_sound_quiet": "Quiet Hours Mute",
+        "chk_sound_quiet": "Respect quiet hours mute policy",
+        "lbl_sound_quiet_mode": "Quiet Hours Mode",
+        "qmode_mute_all": "Mute all (silence both interactions and alerts)",
+        "qmode_alerts_only": "Alerts only (keep manual interaction sounds)",
+        # Validation / save banners
+        "validation_err": "Validation failed ({loc}): {msg}",
+        "saved_ok": "Settings saved and applied live!",
+        "saved_restart": "Settings saved and applied! ({fields} will fully apply on next launch)",
+    },
+}
 
 _SETTINGS_STYLESHEET = """
 QWidget#settingsDialog {
@@ -156,6 +311,10 @@ QPushButton#dangerButton {
 """
 
 
+def _normalize_language(lang: str | None) -> str:
+    return "en" if str(lang or "").strip().lower().startswith("en") else "zh_TW"
+
+
 class SettingsDialog(QWidget):
     """Non-modal graphical settings window wired strictly through EventBus."""
 
@@ -170,21 +329,21 @@ class SettingsDialog(QWidget):
         self._config = config
         self._cleaned_up = False
         self._whitelist_map: dict[str, str] = {}
+        self._language: str = _normalize_language(getattr(config.pet, "language", "zh_TW"))
 
         self.setObjectName("settingsDialog")
-        self.setWindowTitle(f"{config.pet.name} — 偏好設定")
         self.setWindowFlags(Qt.WindowType.Window | Qt.WindowType.WindowStaysOnTopHint)
-        self.setMinimumSize(460, 500)
-        self.resize(500, 560)
+        self.setMinimumSize(460, 520)
+        self.resize(520, 580)
         self.setStyleSheet(_SETTINGS_STYLESHEET)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(14, 14, 14, 14)
         root.setSpacing(10)
 
-        header = QLabel("☁️ 棉花糖偏好設定", self)
-        header.setObjectName("settingsTitle")
-        root.addWidget(header)
+        self._header_label = QLabel("", self)
+        self._header_label.setObjectName("settingsTitle")
+        root.addWidget(self._header_label)
 
         self._error_banner = QLabel("", self)
         self._error_banner.setObjectName("errorBanner")
@@ -212,22 +371,129 @@ class SettingsDialog(QWidget):
         btn_row.setSpacing(8)
         btn_row.addStretch(1)
 
-        self._cancel_button = QPushButton("關閉", self)
+        self._cancel_button = QPushButton("", self)
         self._cancel_button.setObjectName("actionButton")
         self._cancel_button.clicked.connect(self.hide)
         btn_row.addWidget(self._cancel_button)
 
-        self._save_button = QPushButton("儲存並套用", self)
+        self._save_button = QPushButton("", self)
         self._save_button.setObjectName("primaryButton")
         self._save_button.clicked.connect(self.save_settings)
         btn_row.addWidget(self._save_button)
         root.addLayout(btn_row)
 
         self.load_from_config(config)
+        self._apply_language()
 
         self._unsubscribers: list[Callable[[], None]] = [
             self._event_bus.subscribe(EventName.OPEN_SETTINGS, self._on_open_settings),
+            self._event_bus.subscribe(EventName.LANGUAGE_CHANGED, self._on_language_changed),
         ]
+
+    # ------------------------------------------------------------------
+    # Translation helper
+    # ------------------------------------------------------------------
+
+    @property
+    def language(self) -> str:
+        return self._language
+
+    def _t(self, key: str, **kwargs: Any) -> str:
+        strings = _SETTINGS_I18N.get(self._language, _SETTINGS_I18N["zh_TW"])
+        template = strings.get(key, _SETTINGS_I18N["zh_TW"].get(key, key))
+        return template.format(**kwargs) if kwargs else template
+
+    def set_language(self, language: str) -> str:
+        """Switch every label, tab, checkbox, combo item, and button to `zh_TW` or `en`."""
+        self._language = _normalize_language(language)
+        if not self._cleaned_up:
+            blocker = QSignalBlocker(self._language_combo)
+            try:
+                idx = self._language_combo.findData(self._language)
+                if idx >= 0:
+                    self._language_combo.setCurrentIndex(idx)
+            finally:
+                del blocker
+            self._apply_language()
+        return self._language
+
+    def _apply_language(self) -> None:
+        name = self._config.pet.name
+        self.setWindowTitle(self._t("window_title", name=name))
+        self._header_label.setText(self._t("header_title", name=name))
+        self._cancel_button.setText(self._t("close"))
+        self._save_button.setText(self._t("save"))
+
+        self._tabs.setTabText(0, self._t("tab_pet"))
+        self._tabs.setTabText(1, self._t("tab_llm"))
+        self._tabs.setTabText(2, self._t("tab_assistant"))
+        self._tabs.setTabText(3, self._t("tab_sound"))
+
+        # Tab 0: Pet
+        self._lbl_pet_name.setText(self._t("lbl_pet_name"))
+        self._lbl_language.setText(self._t("lbl_language"))
+        self._lbl_scale.setText(self._t("lbl_scale"))
+        self._lbl_always_on_top.setText(self._t("lbl_always_on_top"))
+        self._always_on_top_check.setText(self._t("chk_always_on_top"))
+        self._lbl_roaming.setText(self._t("lbl_roaming"))
+        self._roaming_check.setText(self._t("chk_roaming"))
+        self._lbl_quiet_hours.setText(self._t("lbl_quiet_hours"))
+        self._quiet_to_label.setText(self._t("quiet_to"))
+
+        # Tab 1: LLM
+        self._lbl_provider.setText(self._t("lbl_provider"))
+        blocker = QSignalBlocker(self._provider_combo)
+        try:
+            for idx, prov_key in enumerate(_PROVIDER_KEYS):
+                self._provider_combo.setItemText(idx, self._t(f"prov_{prov_key}"))
+        finally:
+            del blocker
+        self._lbl_model.setText(self._t("lbl_model"))
+        self._lbl_base_url.setText(self._t("lbl_base_url"))
+        self._base_url_input.setPlaceholderText(self._t("ph_base_url"))
+        self._lbl_api_key_env.setText(self._t("lbl_api_key_env"))
+        self._lbl_key_status.setText(self._t("lbl_key_status"))
+        self._lbl_temperature.setText(self._t("lbl_temperature"))
+        self._lbl_timeout.setText(self._t("lbl_timeout"))
+        self._timeout_spin.setSuffix(self._t("suf_seconds"))
+        self._lbl_context_turns.setText(self._t("lbl_context_turns"))
+        self._context_turns_spin.setSuffix(self._t("suf_turns"))
+        self._refresh_key_status_label()
+
+        # Tab 2: Assistant
+        self._lbl_pomo_default.setText(self._t("lbl_pomo_default"))
+        self._pomodoro_default_spin.setSuffix(self._t("suf_minutes"))
+        self._lbl_fs_dnd.setText(self._t("lbl_fs_dnd"))
+        self._fullscreen_dnd_check.setText(self._t("chk_fs_dnd"))
+        self._lbl_fs_hide.setText(self._t("lbl_fs_hide"))
+        self._fullscreen_hide_check.setText(self._t("chk_fs_hide"))
+        self._lbl_hotkeys.setText(self._t("lbl_hotkeys"))
+        self._hotkeys_enabled_check.setText(self._t("chk_hotkeys"))
+        self._lbl_hotkey_chat.setText(self._t("lbl_hotkey_chat"))
+        self._lbl_hotkey_todo.setText(self._t("lbl_hotkey_todo"))
+        self._lbl_proactive_care.setText(self._t("lbl_proactive_care"))
+        self._proactive_care_check.setText(self._t("chk_proactive_care"))
+        self._lbl_sit_reminder.setText(self._t("lbl_sit_reminder"))
+        self._sit_reminder_spin.setSuffix(self._t("suf_sit_minutes"))
+        self._wl_title_label.setText(self._t("wl_title"))
+        self._wl_alias_input.setPlaceholderText(self._t("ph_wl_alias"))
+        self._wl_target_input.setPlaceholderText(self._t("ph_wl_target"))
+        self._wl_add_button.setText(self._t("btn_add"))
+        self._wl_remove_button.setText(self._t("btn_remove"))
+
+        # Tab 3: Sound
+        self._lbl_sound_enabled.setText(self._t("lbl_sound_enabled"))
+        self._sound_enabled_check.setText(self._t("chk_sound_enabled"))
+        self._lbl_sound_volume.setText(self._t("lbl_sound_volume"))
+        self._lbl_sound_quiet.setText(self._t("lbl_sound_quiet"))
+        self._sound_quiet_check.setText(self._t("chk_sound_quiet"))
+        self._lbl_sound_quiet_mode.setText(self._t("lbl_sound_quiet_mode"))
+        q_blocker = QSignalBlocker(self._sound_quiet_mode_combo)
+        try:
+            for idx, mode_key in enumerate(_QUIET_MODE_KEYS):
+                self._sound_quiet_mode_combo.setItemText(idx, self._t(f"qmode_{mode_key}"))
+        finally:
+            del q_blocker
 
     # ------------------------------------------------------------------
     # Tab builders
@@ -239,35 +505,48 @@ class SettingsDialog(QWidget):
         form.setContentsMargins(14, 14, 14, 14)
         form.setSpacing(10)
 
+        self._lbl_pet_name = QLabel("", tab)
         self._pet_name_input = QLineEdit(tab)
-        form.addRow("寵物名稱", self._pet_name_input)
+        form.addRow(self._lbl_pet_name, self._pet_name_input)
 
+        self._lbl_language = QLabel("", tab)
+        self._language_combo = QComboBox(tab)
+        self._language_combo.addItem("繁體中文 (Traditional Chinese)", "zh_TW")
+        self._language_combo.addItem("English", "en")
+        self._language_combo.currentIndexChanged.connect(self._on_language_combo_changed)
+        form.addRow(self._lbl_language, self._language_combo)
+
+        self._lbl_scale = QLabel("", tab)
         self._scale_spin = QDoubleSpinBox(tab)
         self._scale_spin.setRange(0.5, 2.5)
         self._scale_spin.setSingleStep(0.1)
         self._scale_spin.setDecimals(2)
-        form.addRow("視窗縮放倍率", self._scale_spin)
+        form.addRow(self._lbl_scale, self._scale_spin)
 
-        self._always_on_top_check = QCheckBox("永遠顯示於最上層（Always on Top）", tab)
-        form.addRow("置頂顯示", self._always_on_top_check)
+        self._lbl_always_on_top = QLabel("", tab)
+        self._always_on_top_check = QCheckBox("", tab)
+        form.addRow(self._lbl_always_on_top, self._always_on_top_check)
 
-        self._roaming_check = QCheckBox("允許閒置時自動在桌面漫步", tab)
-        form.addRow("自主漫步", self._roaming_check)
+        self._lbl_roaming = QLabel("", tab)
+        self._roaming_check = QCheckBox("", tab)
+        form.addRow(self._lbl_roaming, self._roaming_check)
 
+        self._lbl_quiet_hours = QLabel("", tab)
         quiet_row = QHBoxLayout()
         self._quiet_start_input = QLineEdit(tab)
         self._quiet_start_input.setPlaceholderText("00:30")
         self._quiet_start_input.setMaximumWidth(90)
+        self._quiet_to_label = QLabel("", tab)
         self._quiet_end_input = QLineEdit(tab)
         self._quiet_end_input.setPlaceholderText("07:30")
         self._quiet_end_input.setMaximumWidth(90)
         quiet_row.addWidget(self._quiet_start_input)
-        quiet_row.addWidget(QLabel("至", tab))
+        quiet_row.addWidget(self._quiet_to_label)
         quiet_row.addWidget(self._quiet_end_input)
         quiet_row.addStretch(1)
-        form.addRow("夜間安靜時段", quiet_row)
+        form.addRow(self._lbl_quiet_hours, quiet_row)
 
-        self._tabs.addTab(tab, "外觀與作息")
+        self._tabs.addTab(tab, "")
 
     def _build_llm_tab(self) -> None:
         tab = QWidget(self._tabs)
@@ -275,46 +554,51 @@ class SettingsDialog(QWidget):
         form.setContentsMargins(14, 14, 14, 14)
         form.setSpacing(10)
 
+        self._lbl_provider = QLabel("", tab)
         self._provider_combo = QComboBox(tab)
-        for key, label, _default_env in _PROVIDERS:
-            self._provider_combo.addItem(f"{label} ({key})", key)
+        for key in _PROVIDER_KEYS:
+            self._provider_combo.addItem(key, key)
         self._provider_combo.currentIndexChanged.connect(self._refresh_key_status_label)
-        form.addRow("模型供應商", self._provider_combo)
+        form.addRow(self._lbl_provider, self._provider_combo)
 
+        self._lbl_model = QLabel("", tab)
         self._model_input = QLineEdit(tab)
         self._model_input.setPlaceholderText("deepseek-chat / gemini-3.5-flash-lite / qwen2.5")
-        form.addRow("模型名稱", self._model_input)
+        form.addRow(self._lbl_model, self._model_input)
 
+        self._lbl_base_url = QLabel("", tab)
         self._base_url_input = QLineEdit(tab)
-        self._base_url_input.setPlaceholderText("留空使用預設端點；Ollama 例：http://localhost:11434/v1")
-        form.addRow("自訂 Base URL", self._base_url_input)
+        form.addRow(self._lbl_base_url, self._base_url_input)
 
+        self._lbl_api_key_env = QLabel("", tab)
         self._api_key_env_input = QLineEdit(tab)
         self._api_key_env_input.setPlaceholderText("DEEPSEEK_API_KEY / GEMINI_API_KEY")
         self._api_key_env_input.textChanged.connect(self._refresh_key_status_label)
-        form.addRow("金鑰環境變數名稱", self._api_key_env_input)
+        form.addRow(self._lbl_api_key_env, self._api_key_env_input)
 
+        self._lbl_key_status = QLabel("", tab)
         self._key_status_label = QLabel("", tab)
         self._key_status_label.setWordWrap(True)
-        form.addRow("金鑰偵測狀態", self._key_status_label)
+        form.addRow(self._lbl_key_status, self._key_status_label)
 
+        self._lbl_temperature = QLabel("", tab)
         self._temperature_spin = QDoubleSpinBox(tab)
         self._temperature_spin.setRange(0.0, 2.0)
         self._temperature_spin.setSingleStep(0.1)
         self._temperature_spin.setDecimals(2)
-        form.addRow("溫度（Temperature）", self._temperature_spin)
+        form.addRow(self._lbl_temperature, self._temperature_spin)
 
+        self._lbl_timeout = QLabel("", tab)
         self._timeout_spin = QSpinBox(tab)
         self._timeout_spin.setRange(5, 180)
-        self._timeout_spin.setSuffix(" 秒")
-        form.addRow("請求逾時", self._timeout_spin)
+        form.addRow(self._lbl_timeout, self._timeout_spin)
 
+        self._lbl_context_turns = QLabel("", tab)
         self._context_turns_spin = QSpinBox(tab)
         self._context_turns_spin.setRange(1, 50)
-        self._context_turns_spin.setSuffix(" 輪")
-        form.addRow("短期記憶輪數", self._context_turns_spin)
+        form.addRow(self._lbl_context_turns, self._context_turns_spin)
 
-        self._tabs.addTab(tab, "AI 模型")
+        self._tabs.addTab(tab, "")
 
     def _build_assistant_tab(self) -> None:
         tab = QWidget(self._tabs)
@@ -325,35 +609,41 @@ class SettingsDialog(QWidget):
         form = QFormLayout()
         form.setSpacing(8)
 
+        self._lbl_pomo_default = QLabel("", tab)
         self._pomodoro_default_spin = QSpinBox(tab)
         self._pomodoro_default_spin.setRange(1, 180)
-        self._pomodoro_default_spin.setSuffix(" 分鐘")
-        form.addRow("預設番茄鐘時長", self._pomodoro_default_spin)
+        form.addRow(self._lbl_pomo_default, self._pomodoro_default_spin)
 
-        self._fullscreen_dnd_check = QCheckBox("偵測全螢幕遊戲／影片／簡報時自動免打擾", tab)
-        form.addRow("全螢幕免打擾", self._fullscreen_dnd_check)
+        self._lbl_fs_dnd = QLabel("", tab)
+        self._fullscreen_dnd_check = QCheckBox("", tab)
+        form.addRow(self._lbl_fs_dnd, self._fullscreen_dnd_check)
 
-        self._fullscreen_hide_check = QCheckBox("全螢幕自動免打擾時暫時隱藏棉花糖視窗", tab)
-        form.addRow("全螢幕自動隱藏", self._fullscreen_hide_check)
+        self._lbl_fs_hide = QLabel("", tab)
+        self._fullscreen_hide_check = QCheckBox("", tab)
+        form.addRow(self._lbl_fs_hide, self._fullscreen_hide_check)
 
-        self._hotkeys_enabled_check = QCheckBox("啟用 Windows 全域快捷鍵喚醒", tab)
-        form.addRow("全域快捷鍵", self._hotkeys_enabled_check)
+        self._lbl_hotkeys = QLabel("", tab)
+        self._hotkeys_enabled_check = QCheckBox("", tab)
+        form.addRow(self._lbl_hotkeys, self._hotkeys_enabled_check)
 
+        self._lbl_hotkey_chat = QLabel("", tab)
         self._hotkey_chat_input = QLineEdit(tab)
         self._hotkey_chat_input.setPlaceholderText("Ctrl+Shift+Space")
-        form.addRow("對話喚醒快捷鍵", self._hotkey_chat_input)
+        form.addRow(self._lbl_hotkey_chat, self._hotkey_chat_input)
 
+        self._lbl_hotkey_todo = QLabel("", tab)
         self._hotkey_todo_input = QLineEdit(tab)
         self._hotkey_todo_input.setPlaceholderText("Ctrl+Shift+T")
-        form.addRow("面板喚醒快捷鍵", self._hotkey_todo_input)
+        form.addRow(self._lbl_hotkey_todo, self._hotkey_todo_input)
 
-        self._proactive_care_check = QCheckBox("啟用系統高負載與久坐伸展溫柔提醒", tab)
-        form.addRow("主動關懷", self._proactive_care_check)
+        self._lbl_proactive_care = QLabel("", tab)
+        self._proactive_care_check = QCheckBox("", tab)
+        form.addRow(self._lbl_proactive_care, self._proactive_care_check)
 
+        self._lbl_sit_reminder = QLabel("", tab)
         self._sit_reminder_spin = QSpinBox(tab)
         self._sit_reminder_spin.setRange(0, 240)
-        self._sit_reminder_spin.setSuffix(" 分鐘（0=停用）")
-        form.addRow("久坐提醒間隔", self._sit_reminder_spin)
+        form.addRow(self._lbl_sit_reminder, self._sit_reminder_spin)
 
         layout.addLayout(form)
 
@@ -361,19 +651,17 @@ class SettingsDialog(QWidget):
         sep.setFrameShape(QFrame.Shape.HLine)
         layout.addWidget(sep)
 
-        wl_title = QLabel("安全白名單啟動項目（別名 → 本機路徑或 https:// 網址）", tab)
-        layout.addWidget(wl_title)
+        self._wl_title_label = QLabel("", tab)
+        layout.addWidget(self._wl_title_label)
 
         wl_add_row = QHBoxLayout()
         self._wl_alias_input = QLineEdit(tab)
-        self._wl_alias_input.setPlaceholderText("別名（如 docs）")
         self._wl_alias_input.setMaximumWidth(120)
         self._wl_target_input = QLineEdit(tab)
-        self._wl_target_input.setPlaceholderText("https://... 或本機檔案／資料夾路徑")
-        self._wl_add_button = QPushButton("新增", tab)
+        self._wl_add_button = QPushButton("", tab)
         self._wl_add_button.setObjectName("actionButton")
         self._wl_add_button.clicked.connect(self._on_add_whitelist_clicked)
-        self._wl_remove_button = QPushButton("移除", tab)
+        self._wl_remove_button = QPushButton("", tab)
         self._wl_remove_button.setObjectName("dangerButton")
         self._wl_remove_button.clicked.connect(self._on_remove_whitelist_clicked)
         wl_add_row.addWidget(self._wl_alias_input)
@@ -386,7 +674,7 @@ class SettingsDialog(QWidget):
         self._whitelist_list.setMaximumHeight(95)
         layout.addWidget(self._whitelist_list)
 
-        self._tabs.addTab(tab, "小幫手與快捷鍵")
+        self._tabs.addTab(tab, "")
 
     def _build_sound_tab(self) -> None:
         tab = QWidget(self._tabs)
@@ -394,9 +682,11 @@ class SettingsDialog(QWidget):
         form.setContentsMargins(14, 14, 14, 14)
         form.setSpacing(10)
 
-        self._sound_enabled_check = QCheckBox("啟用輕量互動與提醒音效", tab)
-        form.addRow("音效總開關", self._sound_enabled_check)
+        self._lbl_sound_enabled = QLabel("", tab)
+        self._sound_enabled_check = QCheckBox("", tab)
+        form.addRow(self._lbl_sound_enabled, self._sound_enabled_check)
 
+        self._lbl_sound_volume = QLabel("", tab)
         vol_row = QHBoxLayout()
         self._sound_volume_slider = QSlider(Qt.Orientation.Horizontal, tab)
         self._sound_volume_slider.setRange(0, 100)
@@ -406,17 +696,19 @@ class SettingsDialog(QWidget):
         )
         vol_row.addWidget(self._sound_volume_slider, 1)
         vol_row.addWidget(self._sound_volume_label)
-        form.addRow("預設音量", vol_row)
+        form.addRow(self._lbl_sound_volume, vol_row)
 
-        self._sound_quiet_check = QCheckBox("夜間安靜時段遵守靜音規則", tab)
-        form.addRow("夜間靜音", self._sound_quiet_check)
+        self._lbl_sound_quiet = QLabel("", tab)
+        self._sound_quiet_check = QCheckBox("", tab)
+        form.addRow(self._lbl_sound_quiet, self._sound_quiet_check)
 
+        self._lbl_sound_quiet_mode = QLabel("", tab)
         self._sound_quiet_mode_combo = QComboBox(tab)
-        for key, label in _QUIET_SOUND_MODES:
-            self._sound_quiet_mode_combo.addItem(label, key)
-        form.addRow("夜間靜音模式", self._sound_quiet_mode_combo)
+        for key in _QUIET_MODE_KEYS:
+            self._sound_quiet_mode_combo.addItem(key, key)
+        form.addRow(self._lbl_sound_quiet_mode, self._sound_quiet_mode_combo)
 
-        self._tabs.addTab(tab, "音效與免打擾")
+        self._tabs.addTab(tab, "")
 
     # ------------------------------------------------------------------
     # Inspection properties
@@ -429,6 +721,10 @@ class SettingsDialog(QWidget):
     @property
     def pet_name_input(self) -> QLineEdit:
         return self._pet_name_input
+
+    @property
+    def language_combo(self) -> QComboBox:
+        return self._language_combo
 
     @property
     def provider_combo(self) -> QComboBox:
@@ -461,12 +757,18 @@ class SettingsDialog(QWidget):
     def load_from_config(self, config: AppConfig) -> None:
         """Populate all form controls from `config`."""
         self._config = config
-        self.setWindowTitle(f"{config.pet.name} — 偏好設定")
         self._error_banner.hide()
         self._saved_banner.hide()
 
         # Pet
         self._pet_name_input.setText(config.pet.name)
+        blocker = QSignalBlocker(self._language_combo)
+        try:
+            lang_idx = self._language_combo.findData(self._language)
+            if lang_idx >= 0:
+                self._language_combo.setCurrentIndex(lang_idx)
+        finally:
+            del blocker
         self._scale_spin.setValue(float(config.pet.scale))
         self._always_on_top_check.setChecked(bool(config.pet.always_on_top))
         self._roaming_check.setChecked(bool(config.pet.enable_roaming))
@@ -508,22 +810,37 @@ class SettingsDialog(QWidget):
         if mode_idx >= 0:
             self._sound_quiet_mode_combo.setCurrentIndex(mode_idx)
 
+        self._apply_language()
+
+    def _on_language_combo_changed(self, _index: int) -> None:
+        if self._cleaned_up:
+            return
+        selected = _normalize_language(str(self._language_combo.currentData() or "zh_TW"))
+        if selected != self._language:
+            self.set_language(selected)
+            self._event_bus.emit_nowait(
+                EventName.SET_LANGUAGE,
+                LanguageChangedPayload(language=selected),
+            )
+
     def _refresh_key_status_label(self) -> None:
         provider = str(self._provider_combo.currentData() or "deepseek")
         env_name = self._api_key_env_input.text().strip()
         if provider == "ollama":
             self._key_status_label.setObjectName("keyStatusInfo")
-            self._key_status_label.setText("ℹ️ 本機 Ollama 模式無需外部 API 金鑰。")
+            self._key_status_label.setText(self._t("key_ollama"))
         elif is_api_key_configured(env_name):
             self._key_status_label.setObjectName("keyStatusOk")
-            self._key_status_label.setText(f"✅ 環境變數 {env_name} 已設定（出於安全考量不顯示金鑰內容）")
+            self._key_status_label.setText(self._t("key_ok", env=env_name))
         else:
             self._key_status_label.setObjectName("keyStatusWarn")
             self._key_status_label.setText(
-                f"⚠️ 尚未偵測到 {env_name or '(未填寫)'}，請於根目錄 .env 填入後重啟或切換供應商。"
+                self._t("key_missing", env=env_name or self._t("unset"))
             )
-        self._key_status_label.style().unpolish(self._key_status_label)
-        self._key_status_label.style().polish(self._key_status_label)
+        style = self._key_status_label.style()
+        if style is not None:
+            style.unpolish(self._key_status_label)
+            style.polish(self._key_status_label)
 
     def _rebuild_whitelist_widget(self) -> None:
         self._whitelist_list.clear()
@@ -559,6 +876,9 @@ class SettingsDialog(QWidget):
         base_data["pet"].update(
             {
                 "name": self._pet_name_input.text().strip(),
+                "language": _normalize_language(
+                    str(self._language_combo.currentData() or self._language)
+                ),
                 "scale": round(float(self._scale_spin.value()), 2),
                 "always_on_top": bool(self._always_on_top_check.isChecked()),
                 "enable_roaming": bool(self._roaming_check.isChecked()),
@@ -620,8 +940,8 @@ class SettingsDialog(QWidget):
         except ValidationError as exc:
             first_err = exc.errors()[0] if exc.errors() else {"msg": str(exc)}
             loc = ".".join(str(p) for p in first_err.get("loc", ()))
-            msg = str(first_err.get("msg", "設定格式不正確"))
-            self._error_banner.setText(f"設定驗證失敗（{loc}）：{msg}")
+            msg = str(first_err.get("msg", "Invalid setting"))
+            self._error_banner.setText(self._t("validation_err", loc=loc, msg=msg))
             self._error_banner.show()
             return False
 
@@ -641,10 +961,10 @@ class SettingsDialog(QWidget):
         )
         if restart_fields:
             self._saved_banner.setText(
-                f"已儲存設定並套用！（部分外觀項目 {', '.join(restart_fields)} 將於下次啟動完全生效）"
+                self._t("saved_restart", fields=", ".join(restart_fields))
             )
         else:
-            self._saved_banner.setText("已儲存設定並即時套用完成！")
+            self._saved_banner.setText(self._t("saved_ok"))
         self._saved_banner.show()
         return True
 
@@ -655,6 +975,19 @@ class SettingsDialog(QWidget):
         self.show()
         self.raise_()
         self.activateWindow()
+
+    def _on_language_changed(self, payload: Any) -> None:
+        if self._cleaned_up:
+            return
+        if isinstance(payload, LanguageChangedPayload):
+            raw = payload.language
+        elif isinstance(payload, str):
+            raw = payload
+        elif hasattr(payload, "language"):
+            raw = str(getattr(payload, "language", "zh_TW"))
+        else:
+            return
+        self.set_language(raw)
 
     def cleanup(self) -> None:
         """Unsubscribe EventBus listeners and hide window cleanly."""

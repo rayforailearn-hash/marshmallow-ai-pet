@@ -25,28 +25,93 @@ from ai_pet.core.event_bus import (
     AlertPayload,
     EventBus,
     EventName,
+    LanguageChangedPayload,
     ShowReplyPayload,
     SnoozeTodoPayload,
     TodoActionPayload,
     UserMessagePayload,
 )
 
-_EMOTION_LABELS: dict[str, str] = {
-    "neutral": "待機",
-    "happy": "開心",
-    "excited": "興奮",
-    "sleepy": "想睡",
-    "tired": "累累",
-    "curious": "好奇",
-    "proud": "得意",
-    "worried": "擔心",
-    "thinking": "思考中",
-    "alert": "提醒",
+_EMOTION_LABELS_BY_LANG: dict[str, dict[str, str]] = {
+    "zh_TW": {
+        "neutral": "待機",
+        "happy": "開心",
+        "excited": "興奮",
+        "sleepy": "想睡",
+        "tired": "累累",
+        "curious": "好奇",
+        "proud": "得意",
+        "worried": "擔心",
+        "thinking": "思考中",
+        "alert": "提醒",
+    },
+    "en": {
+        "neutral": "Idle",
+        "happy": "Happy",
+        "excited": "Excited",
+        "sleepy": "Sleepy",
+        "tired": "Tired",
+        "curious": "Curious",
+        "proud": "Proud",
+        "worried": "Worried",
+        "thinking": "Thinking",
+        "alert": "Alert",
+    },
+}
+_EMOTION_LABELS: dict[str, str] = _EMOTION_LABELS_BY_LANG["zh_TW"]
+
+_BUBBLE_I18N: dict[str, dict[str, str]] = {
+    "zh_TW": {
+        "window_title": "{name} — 對話氣泡",
+        "copy": "複製",
+        "copied": "已複製",
+        "copy_tooltip": "一鍵複製回覆或翻譯結果到剪貼簿",
+        "close_tooltip": "關閉對話氣泡",
+        "alert_complete": "完成 ✓",
+        "alert_snooze": "延後 5 分鐘",
+        "input_placeholder": "和{name}說點什麼...",
+        "send": "送出",
+        "translate": "翻譯剪貼簿",
+        "translate_tooltip": "請{name}讀取並翻譯目前剪貼簿文字",
+        "summarize": "摘要剪貼簿",
+        "summarize_tooltip": "請{name}摘要目前剪貼簿文字重點",
+        "system_stats": "系統狀態",
+        "system_stats_tooltip": "查詢本機 CPU、記憶體與電量狀態",
+        "thinking_default": "{name}思考中...",
+        "prompt_translate": "請幫我翻譯目前剪貼簿裡的文字，並把結果寫回剪貼簿",
+        "prompt_summarize": "請幫我摘要目前剪貼簿裡的重點內容",
+        "prompt_system_stats": "幫我查看目前電腦的系統資源狀態",
+    },
+    "en": {
+        "window_title": "{name} — Chat Bubble",
+        "copy": "Copy",
+        "copied": "Copied",
+        "copy_tooltip": "Copy reply or translated text to clipboard",
+        "close_tooltip": "Close chat bubble",
+        "alert_complete": "Complete ✓",
+        "alert_snooze": "Snooze 5 min",
+        "input_placeholder": "Say something to {name}...",
+        "send": "Send",
+        "translate": "Translate Clipboard",
+        "translate_tooltip": "Ask {name} to read and translate clipboard text",
+        "summarize": "Summarize Clipboard",
+        "summarize_tooltip": "Ask {name} to summarize clipboard text",
+        "system_stats": "System Status",
+        "system_stats_tooltip": "Check local CPU, memory, and battery status",
+        "thinking_default": "{name} is thinking...",
+        "prompt_translate": "Please translate the text currently in my clipboard and write the result back to the clipboard.",
+        "prompt_summarize": "Please summarize the key points of the text currently in my clipboard.",
+        "prompt_system_stats": "Please check my computer's current system resource status.",
+    },
 }
 
-_TRANSLATE_CLIPBOARD_PROMPT = "請幫我翻譯目前剪貼簿裡的文字，並把結果寫回剪貼簿"
-_SUMMARIZE_CLIPBOARD_PROMPT = "請幫我摘要目前剪貼簿裡的重點內容"
-_SYSTEM_STATS_PROMPT = "幫我查看目前電腦的系統資源狀態"
+_TRANSLATE_CLIPBOARD_PROMPT = _BUBBLE_I18N["zh_TW"]["prompt_translate"]
+_SUMMARIZE_CLIPBOARD_PROMPT = _BUBBLE_I18N["zh_TW"]["prompt_summarize"]
+_SYSTEM_STATS_PROMPT = _BUBBLE_I18N["zh_TW"]["prompt_system_stats"]
+
+
+def _normalize_language(lang: str | None) -> str:
+    return "en" if str(lang or "").strip().lower().startswith("en") else "zh_TW"
 
 _BUBBLE_STYLESHEET = """
 QFrame#bubbleCard {
@@ -395,6 +460,9 @@ class ChatBubble(QWidget):
         self._copy_feedback_timer.setSingleShot(True)
         self._copy_feedback_timer.timeout.connect(self._reset_copy_button_label)
 
+        self._language: str = _normalize_language(getattr(config.pet, "language", "zh_TW"))
+        self._current_emotion_key: str = "neutral"
+
         # Subscribe to EventBus events
         self._unsubscribers: list[Callable[[], None]] = [
             self._event_bus.subscribe(EventName.OPEN_CHAT_INPUT, self._on_open_chat_input),
@@ -403,8 +471,10 @@ class ChatBubble(QWidget):
             self._event_bus.subscribe(EventName.SHOW_REPLY, self._on_show_reply),
             self._event_bus.subscribe(EventName.ALERT, self._on_alert),
             self._event_bus.subscribe(EventName.AI_THINKING, self._on_ai_thinking),
+            self._event_bus.subscribe(EventName.LANGUAGE_CHANGED, self._on_language_changed),
         ]
 
+        self._apply_language()
         self._fit_bubble_size()
 
     # ------------------------------------------------------------------
@@ -462,6 +532,48 @@ class ChatBubble(QWidget):
     @property
     def alert_snooze_button(self) -> QPushButton:
         return self._alert_snooze_button
+
+    @property
+    def language(self) -> str:
+        return self._language
+
+    def _t(self, key: str, **kwargs: Any) -> str:
+        strings = _BUBBLE_I18N.get(self._language, _BUBBLE_I18N["zh_TW"])
+        template = strings.get(key, _BUBBLE_I18N["zh_TW"].get(key, key))
+        return template.format(**kwargs) if kwargs else template
+
+    def set_language(self, language: str) -> str:
+        """Switch chat bubble labels, placeholders, and emotion tags to `zh_TW` or `en`."""
+        self._language = _normalize_language(language)
+        if not self._cleaned_up:
+            self._apply_language()
+        return self._language
+
+    def update_config(self, config: AppConfig) -> None:
+        """Apply updated pet name at runtime."""
+        self._config = config
+        if not self._cleaned_up:
+            self._name_label.setText(config.pet.name)
+            self._apply_language()
+
+    def _apply_language(self) -> None:
+        name = self._config.pet.name
+        self.setWindowTitle(self._t("window_title", name=name))
+        self._set_emotion(self._current_emotion_key)
+        if not self._copy_feedback_timer.isActive():
+            self._copy_button.setText(self._t("copy"))
+        self._copy_button.setToolTip(self._t("copy_tooltip"))
+        self._close_button.setToolTip(self._t("close_tooltip"))
+        self._alert_complete_button.setText(self._t("alert_complete"))
+        self._alert_snooze_button.setText(self._t("alert_snooze"))
+        self._input_edit.setPlaceholderText(self._t("input_placeholder", name=name))
+        self._send_button.setText(self._t("send"))
+        self._translate_button.setText(self._t("translate"))
+        self._translate_button.setToolTip(self._t("translate_tooltip", name=name))
+        self._summarize_button.setText(self._t("summarize"))
+        self._summarize_button.setToolTip(self._t("summarize_tooltip", name=name))
+        self._system_stats_button.setText(self._t("system_stats"))
+        self._system_stats_button.setToolTip(self._t("system_stats_tooltip"))
 
     # ------------------------------------------------------------------
     # Public API
@@ -565,7 +677,7 @@ class ChatBubble(QWidget):
         clipboard = QApplication.clipboard()
         if clipboard is not None:
             clipboard.setText(target)
-        self._copy_button.setText("已複製")
+        self._copy_button.setText(self._t("copied"))
         self._copy_feedback_timer.start(self._COPY_FEEDBACK_MS)
         return target
 
@@ -659,7 +771,9 @@ class ChatBubble(QWidget):
 
     def _set_emotion(self, emotion: str) -> None:
         key = (emotion or "neutral").strip().lower()
-        self._emotion_label.setText(_EMOTION_LABELS.get(key, key))
+        self._current_emotion_key = key
+        labels = _EMOTION_LABELS_BY_LANG.get(self._language, _EMOTION_LABELS)
+        self._emotion_label.setText(labels.get(key, key))
 
     def _set_alert_mode(self, enabled: bool) -> None:
         if bool(self._card.property("alertMode")) != enabled:
@@ -685,7 +799,11 @@ class ChatBubble(QWidget):
         self._xp_hide_timer.stop()
         self._xp_label.hide()
         self._set_emotion("thinking")
-        thinking_text = hint.strip() if hint and hint.strip() else f"{self._config.pet.name}思考中..."
+        thinking_text = (
+            hint.strip()
+            if hint and hint.strip()
+            else self._t("thinking_default", name=self._config.pet.name)
+        )
         self._reply_label.setText(thinking_text)
         self._fit_bubble_size()
         if self._anchor_rect is not None:
@@ -695,7 +813,7 @@ class ChatBubble(QWidget):
 
     def _reset_copy_button_label(self) -> None:
         self._copy_feedback_timer.stop()
-        self._copy_button.setText("複製")
+        self._copy_button.setText(self._t("copy"))
 
     # ------------------------------------------------------------------
     # UI slots
@@ -705,13 +823,13 @@ class ChatBubble(QWidget):
         self.submit_text(self._input_edit.text())
 
     def _on_translate_clipboard_clicked(self) -> None:
-        self.submit_text(_TRANSLATE_CLIPBOARD_PROMPT, quick_action="translate_clipboard")
+        self.submit_text(self._t("prompt_translate"), quick_action="translate_clipboard")
 
     def _on_summarize_clipboard_clicked(self) -> None:
-        self.submit_text(_SUMMARIZE_CLIPBOARD_PROMPT, quick_action="summarize_clipboard")
+        self.submit_text(self._t("prompt_summarize"), quick_action="summarize_clipboard")
 
     def _on_system_stats_clicked(self) -> None:
-        self.submit_text(_SYSTEM_STATS_PROMPT, quick_action="system_stats")
+        self.submit_text(self._t("prompt_system_stats"), quick_action="system_stats")
 
     def _on_copy_clicked(self) -> None:
         self.copy_last_reply()
@@ -849,6 +967,19 @@ class ChatBubble(QWidget):
         elif hasattr(payload, "message") and getattr(payload, "message"):
             hint = str(getattr(payload, "message"))
         self._show_thinking_state(hint)
+
+    def _on_language_changed(self, payload: Any) -> None:
+        if self._cleaned_up:
+            return
+        if isinstance(payload, LanguageChangedPayload):
+            raw = payload.language
+        elif isinstance(payload, str):
+            raw = payload
+        elif hasattr(payload, "language"):
+            raw = str(getattr(payload, "language", "zh_TW"))
+        else:
+            return
+        self.set_language(raw)
 
     # ------------------------------------------------------------------
     # Qt event overrides
