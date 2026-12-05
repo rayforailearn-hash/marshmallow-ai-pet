@@ -1,0 +1,531 @@
+"""Pure-asyncio background scheduler for decay ticks, reminders, and Pomodoro timers.
+
+This module is strictly headless and must NEVER import PySide6 or any GUI library.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Callable
+import contextlib
+from datetime import datetime, timedelta
+import logging
+from typing import Any
+
+from ai_pet.core.event_bus import (
+    AlertPayload,
+    CreateTodoPayload,
+    DndChangedPayload,
+    EventBus,
+    EventName,
+    PomodoroPayload,
+    RequestStatePayload,
+    ShowReplyPayload,
+    SnoozeTodoPayload,
+    TodoActionPayload,
+    TodoItemView,
+    TodosUpdatedPayload,
+)
+from ai_pet.core.fsm import PetState, is_time_in_quiet_hours
+from ai_pet.core.nurturing import NurturingEngine
+from ai_pet.storage.repositories import TodoReminderRecord, TodoRepository
+
+logger = logging.getLogger(__name__)
+
+_VALID_KINDS = frozenset({"todo", "reminder", "pomodoro"})
+_MAX_RECENT_COMPLETED_TODOS = 10
+_DEFAULT_HEALTH_COOLDOWN_S = 900.0
+
+
+def _elapsed_seconds(start: datetime, end: datetime) -> float:
+    if (start.tzinfo is None) == (end.tzinfo is None):
+        return (end - start).total_seconds()
+    norm_start = (
+        start.astimezone().replace(tzinfo=None) if start.tzinfo is not None else start
+    )
+    norm_end = end.astimezone().replace(tzinfo=None) if end.tzinfo is not None else end
+    return (norm_end - norm_start).total_seconds()
+
+
+def _to_todo_view(record: TodoReminderRecord) -> TodoItemView:
+    due_str = record.due_at.isoformat(timespec="minutes") if record.due_at is not None else None
+    return TodoItemView(
+        id=record.id,
+        title=record.title,
+        kind=record.kind,
+        status=record.status,
+        due_at=due_str,
+    )
+
+
+class Scheduler:
+    """Coordinates periodic stat decay, due reminder/pomodoro triggers, and todo events."""
+
+    def __init__(
+        self,
+        event_bus: EventBus,
+        nurturing_engine: NurturingEngine,
+        todo_repo: TodoRepository,
+        *,
+        decay_interval_s: float = 1800.0,
+        reminder_check_s: float = 1.0,
+        proactive_care_enabled: bool = True,
+        system_health_interval_s: float = 60.0,
+        cpu_threshold: float = 90.0,
+        mem_threshold: float = 90.0,
+        sit_reminder_minutes: int = 60,
+        quiet_hours: tuple[str, str] | list[str] = ("00:30", "07:30"),
+        health_cooldown_s: float = _DEFAULT_HEALTH_COOLDOWN_S,
+        now_provider: Callable[[], datetime] | None = None,
+    ) -> None:
+        self._event_bus = event_bus
+        self._nurturing_engine = nurturing_engine
+        self._todo_repo = todo_repo
+        self._decay_interval_s = max(0.05, float(decay_interval_s))
+        self._reminder_check_s = max(0.05, float(reminder_check_s))
+        self._proactive_care_enabled = bool(proactive_care_enabled)
+        self._system_health_interval_s = max(0.05, float(system_health_interval_s))
+        self._cpu_threshold = float(cpu_threshold)
+        self._mem_threshold = float(mem_threshold)
+        self._sit_reminder_minutes = max(0, int(sit_reminder_minutes))
+        self._quiet_hours: tuple[str, str] = (
+            (str(quiet_hours[0]), str(quiet_hours[1]))
+            if len(quiet_hours) == 2
+            else ("00:30", "07:30")
+        )
+        self._health_cooldown_s = max(0.0, float(health_cooldown_s))
+        self._now_provider = now_provider if now_provider is not None else datetime.now
+
+        self._dnd_enabled: bool = False
+        self._running: bool = False
+        self._reminder_task: asyncio.Task[None] | None = None
+        self._decay_task: asyncio.Task[None] | None = None
+        self._care_task: asyncio.Task[None] | None = None
+        self._high_load_streak: int = 0
+        self._last_health_alert_at: datetime | None = None
+        self._last_sit_care_at: datetime = self._now_provider()
+
+    def reconfigure(
+        self,
+        *,
+        proactive_care_enabled: bool | None = None,
+        system_health_interval_s: float | None = None,
+        cpu_threshold: float | None = None,
+        mem_threshold: float | None = None,
+        sit_reminder_minutes: int | None = None,
+        quiet_hours: tuple[str, str] | list[str] | None = None,
+    ) -> None:
+        """Apply runtime configuration updates from SettingsDialog safely."""
+        if proactive_care_enabled is not None:
+            self._proactive_care_enabled = bool(proactive_care_enabled)
+        if system_health_interval_s is not None:
+            self._system_health_interval_s = max(0.05, float(system_health_interval_s))
+        if cpu_threshold is not None:
+            self._cpu_threshold = float(cpu_threshold)
+        if mem_threshold is not None:
+            self._mem_threshold = float(mem_threshold)
+        if sit_reminder_minutes is not None:
+            self._sit_reminder_minutes = max(0, int(sit_reminder_minutes))
+        if quiet_hours is not None and len(quiet_hours) == 2:
+            self._quiet_hours = (str(quiet_hours[0]), str(quiet_hours[1]))
+
+    def _in_quiet_hours(self, ref_now: datetime) -> bool:
+        return is_time_in_quiet_hours(self._quiet_hours, now=ref_now)
+
+    @property
+    def is_running(self) -> bool:
+        """Whether background asyncio scheduler tasks are currently active."""
+        return self._running
+
+    @property
+    def dnd_enabled(self) -> bool:
+        """Whether Do-Not-Disturb mode is currently muting alerts."""
+        return self._dnd_enabled
+
+    async def check_due_reminders(
+        self,
+        now: datetime | None = None,
+    ) -> list[TodoReminderRecord]:
+        """Process due pending reminders/pomodoros and publish notification events."""
+        due_items = self._todo_repo.list_due_reminders(now=now)
+        if not due_items:
+            return []
+
+        completed: list[TodoReminderRecord] = []
+        for item in due_items:
+            updated = self._todo_repo.mark_done(item.id)
+            record = updated if updated is not None else item
+            completed.append(record)
+
+            if record.kind == "pomodoro":
+                if record.due_at is not None:
+                    elapsed_min = _elapsed_seconds(record.created_at, record.due_at) / 60.0
+                    duration_minutes = max(1, round(elapsed_min))
+                else:
+                    duration_minutes = 25
+
+                await self._event_bus.publish(
+                    EventName.POMODORO_COMPLETED,
+                    PomodoroPayload(
+                        todo_id=record.id,
+                        title=record.title,
+                        duration_minutes=duration_minutes,
+                    ),
+                )
+                if not self._dnd_enabled:
+                    pet_name = getattr(self._nurturing_engine.profile, "name", "棉花糖")
+                    await self._event_bus.publish(
+                        EventName.ALERT,
+                        AlertPayload(
+                            title="番茄鐘完成！",
+                            message=f"「{record.title}」專注時間到囉，{pet_name}陪你休息一下！",
+                            source="pomodoro",
+                            duration_s=30.0,
+                            todo_id=record.id,
+                            item_kind=record.kind,
+                            snoozable=(record.kind == "reminder"),
+                        ),
+                    )
+            else:
+                if not self._dnd_enabled:
+                    pet_name = getattr(self._nurturing_engine.profile, "name", "棉花糖")
+                    await self._event_bus.publish(
+                        EventName.ALERT,
+                        AlertPayload(
+                            title=f"{pet_name}提醒時間到！",
+                            message=record.title,
+                            source="reminder",
+                            duration_s=30.0,
+                            todo_id=record.id,
+                            item_kind=record.kind,
+                            snoozable=(record.kind == "reminder"),
+                        ),
+                    )
+
+        await self.emit_todos()
+        return completed
+
+    async def emit_todos(self) -> None:
+        """Publish `TODOS_UPDATED` with all pending items plus recent completed items."""
+        records = self._todo_repo.list_all()
+        pending = [r for r in records if r.status == "pending"]
+        completed = [r for r in records if r.status != "pending"][:_MAX_RECENT_COMPLETED_TODOS]
+        views = tuple(_to_todo_view(r) for r in (*pending, *completed))
+        await self._event_bus.publish(
+            EventName.TODOS_UPDATED,
+            TodosUpdatedPayload(items=views),
+        )
+
+    async def check_system_health(
+        self,
+        *,
+        cpu_threshold: float | None = None,
+        mem_threshold: float | None = None,
+        emit_alert: bool = False,
+        require_sustained: bool = False,
+        now: datetime | None = None,
+    ) -> dict[str, float] | None:
+        """Perform a lightweight, non-blocking CPU/RAM snapshot via psutil if installed."""
+        try:
+            import psutil  # type: ignore[import-untyped]
+        except ImportError:
+            return None
+
+        resolved_cpu = self._cpu_threshold if cpu_threshold is None else float(cpu_threshold)
+        resolved_mem = self._mem_threshold if mem_threshold is None else float(mem_threshold)
+        ref_now = now if now is not None else self._now_provider()
+
+        cpu_pct = float(psutil.cpu_percent(interval=0.0))
+        mem_pct = float(psutil.virtual_memory().percent)
+        snapshot = {"cpu_percent": cpu_pct, "memory_percent": mem_pct}
+
+        is_high = cpu_pct >= resolved_cpu or mem_pct >= resolved_mem
+        if is_high:
+            self._high_load_streak += 1
+        else:
+            self._high_load_streak = 0
+
+        if not emit_alert or not is_high:
+            return snapshot
+        if self._dnd_enabled or (require_sustained and self._in_quiet_hours(ref_now)):
+            return snapshot
+        if require_sustained and self._high_load_streak < 2:
+            return snapshot
+        if (
+            self._last_health_alert_at is not None
+            and _elapsed_seconds(self._last_health_alert_at, ref_now) < self._health_cooldown_s
+        ):
+            return snapshot
+
+        self._last_health_alert_at = ref_now
+        self._high_load_streak = 0
+        pet_name = getattr(self._nurturing_engine.profile, "name", "棉花糖")
+        await self._event_bus.publish(
+            EventName.ALERT,
+            AlertPayload(
+                title="系統負載偏高",
+                message=(
+                    f"電腦有點發燙喔～目前 CPU {cpu_pct:.0f}%、記憶體 {mem_pct:.0f}%，"
+                    f"{pet_name}提醒你留意一下效能！"
+                ),
+                source="system",
+                duration_s=8.0,
+            ),
+        )
+        return snapshot
+
+    async def check_sit_reminder(self, now: datetime | None = None) -> bool:
+        """Emit a gentle stretch & hydration reminder after continuous active work."""
+        if not self._proactive_care_enabled or self._sit_reminder_minutes <= 0:
+            return False
+        ref_now = now if now is not None else self._now_provider()
+        if self._dnd_enabled or self._in_quiet_hours(ref_now):
+            return False
+        elapsed_min = _elapsed_seconds(self._last_sit_care_at, ref_now) / 60.0
+        if elapsed_min < self._sit_reminder_minutes:
+            return False
+
+        self._last_sit_care_at = ref_now
+        pet_name = getattr(self._nurturing_engine.profile, "name", "棉花糖")
+        await self._event_bus.publish(
+            EventName.SHOW_REPLY,
+            ShowReplyPayload(
+                reply=(
+                    f"已經專心工作 {self._sit_reminder_minutes} 分鐘囉～"
+                    f"{pet_name}陪你站起來伸個懶腰、喝口水休息一下吧！"
+                ),
+                emotion="happy",
+                action="yawn",
+                xp_delta=0,
+            ),
+        )
+        return True
+
+    def register_handlers(self) -> list[Callable[[], None]]:
+        """Subscribe todo/pomodoro/DND handlers on EventBus and return unsubscribe callbacks."""
+
+        async def _on_request_todos(_payload: Any) -> None:
+            await self.emit_todos()
+
+        async def _on_open_status_panel(_payload: Any) -> None:
+            await self.emit_todos()
+
+        async def _on_create_todo(payload: Any) -> None:
+            if not isinstance(payload, CreateTodoPayload):
+                logger.warning("Ignoring invalid CREATE_TODO payload: %r", payload)
+                return
+            title = payload.title.strip()
+            if not title:
+                logger.warning("Ignoring CREATE_TODO with empty title")
+                return
+
+            kind = payload.kind if payload.kind in _VALID_KINDS else "todo"
+            due_at: datetime | None = None
+            if payload.due_minutes is not None:
+                due_at = datetime.now() + timedelta(minutes=max(0, int(payload.due_minutes)))
+            elif kind == "pomodoro":
+                due_at = datetime.now() + timedelta(minutes=25)
+
+            record = self._todo_repo.create(title=title, kind=kind, due_at=due_at)
+            if kind == "pomodoro":
+                duration = (
+                    max(1, int(payload.due_minutes))
+                    if payload.due_minutes is not None
+                    else 25
+                )
+                await self._event_bus.publish(
+                    EventName.POMODORO_STARTED,
+                    PomodoroPayload(
+                        todo_id=record.id,
+                        title=record.title,
+                        duration_minutes=duration,
+                    ),
+                )
+                due_label = due_at.strftime("%H:%M") if due_at is not None else ""
+                due_hint = f"（預計 {due_label} 結束）" if due_label else ""
+                await self._event_bus.publish(
+                    EventName.REQUEST_STATE,
+                    RequestStatePayload(
+                        state=PetState.WORKING.value,
+                        reason="pomodoro_started",
+                        duration_s=5.0,
+                    ),
+                )
+                pet_name = getattr(self._nurturing_engine.profile, "name", "棉花糖")
+                await self._event_bus.publish(
+                    EventName.SHOW_REPLY,
+                    ShowReplyPayload(
+                        reply=(
+                            f"🍅 {duration} 分鐘「{record.title}」開始計時囉{due_hint}！"
+                            f"{pet_name}戴上眼鏡陪你一起專心，時間到會跳出來叫你喔！"
+                        ),
+                        emotion="happy",
+                        action="cheer",
+                        xp_delta=0,
+                    ),
+                )
+            await self.emit_todos()
+
+        async def _on_complete_todo(payload: Any) -> None:
+            if not isinstance(payload, TodoActionPayload):
+                logger.warning("Ignoring invalid COMPLETE_TODO payload: %r", payload)
+                return
+            self._todo_repo.mark_done(payload.todo_id)
+            await self.emit_todos()
+
+        async def _on_delete_todo(payload: Any) -> None:
+            if not isinstance(payload, TodoActionPayload):
+                logger.warning("Ignoring invalid DELETE_TODO payload: %r", payload)
+                return
+            self._todo_repo.delete(payload.todo_id)
+            await self.emit_todos()
+
+        async def _on_snooze_todo(payload: Any) -> None:
+            if not isinstance(payload, SnoozeTodoPayload):
+                logger.warning("Ignoring invalid SNOOZE_TODO payload: %r", payload)
+                return
+            minutes = max(1, int(payload.minutes))
+            new_due = datetime.now() + timedelta(minutes=minutes)
+            # Always reschedule as kind="reminder" so a completed Pomodoro can never
+            # trigger POMODORO_COMPLETED (+40 XP) a second time.
+            updated = self._todo_repo.reschedule(
+                payload.todo_id,
+                new_due,
+                kind="reminder",
+            )
+            if updated is None:
+                logger.warning("Ignoring SNOOZE_TODO for missing todo_id=%r", payload.todo_id)
+                return
+            await self.emit_todos()
+            await self._event_bus.publish(EventName.ALERT_DISMISSED, None)
+            title = updated.title or payload.title.strip()
+            pet_name = getattr(self._nurturing_engine.profile, "name", "棉花糖")
+            due_label = new_due.strftime("%H:%M")
+            title_part = f"「{title}」" if title else "提醒"
+            await self._event_bus.publish(
+                EventName.SHOW_REPLY,
+                ShowReplyPayload(
+                    reply=(
+                        f"好喔～{pet_name}幫你把{title_part}延後 {minutes} 分鐘，"
+                        f"{due_label} 再溫柔叫你喔！"
+                    ),
+                    emotion="happy",
+                    action="nod",
+                    xp_delta=0,
+                ),
+            )
+
+        async def _on_dnd_changed(payload: Any) -> None:
+            if isinstance(payload, DndChangedPayload):
+                self._dnd_enabled = bool(payload.enabled)
+
+        def _reset_care_timer(_payload: Any) -> None:
+            self._last_sit_care_at = self._now_provider()
+
+        return [
+            self._event_bus.subscribe(EventName.REQUEST_TODOS, _on_request_todos),
+            self._event_bus.subscribe(EventName.OPEN_STATUS_PANEL, _on_open_status_panel),
+            self._event_bus.subscribe(EventName.CREATE_TODO, _on_create_todo),
+            self._event_bus.subscribe(EventName.COMPLETE_TODO, _on_complete_todo),
+            self._event_bus.subscribe(EventName.DELETE_TODO, _on_delete_todo),
+            self._event_bus.subscribe(EventName.SNOOZE_TODO, _on_snooze_todo),
+            self._event_bus.subscribe(EventName.DND_CHANGED, _on_dnd_changed),
+            self._event_bus.subscribe(EventName.NAP_REQUESTED, _reset_care_timer),
+            self._event_bus.subscribe(EventName.POMODORO_COMPLETED, _reset_care_timer),
+        ]
+
+    async def _reminder_loop(self) -> None:
+        try:
+            while self._running:
+                await asyncio.sleep(self._reminder_check_s)
+                if not self._running:
+                    break
+                try:
+                    await self.check_due_reminders()
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    logger.exception("Error while checking due reminders")
+        except asyncio.CancelledError:
+            logger.debug("Scheduler reminder loop cancelled cleanly")
+            raise
+
+    async def _decay_loop(self) -> None:
+        try:
+            while self._running:
+                await asyncio.sleep(self._decay_interval_s)
+                if not self._running:
+                    break
+                try:
+                    await self._nurturing_engine.apply_decay_tick()
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    logger.exception("Error while applying periodic decay tick")
+        except asyncio.CancelledError:
+            logger.debug("Scheduler decay loop cancelled cleanly")
+            raise
+
+    async def _proactive_care_loop(self) -> None:
+        try:
+            while self._running:
+                await asyncio.sleep(self._system_health_interval_s)
+                if not self._running:
+                    break
+                if not self._proactive_care_enabled:
+                    continue
+                try:
+                    await self.check_system_health(emit_alert=True, require_sustained=True)
+                    await self.check_sit_reminder()
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    logger.exception("Error during proactive care check")
+        except asyncio.CancelledError:
+            logger.debug("Scheduler proactive care loop cancelled cleanly")
+            raise
+
+    def start(self) -> None:
+        """Start background asyncio loops on the currently running event loop."""
+        if self._running:
+            return
+        loop = asyncio.get_running_loop()
+        self._running = True
+        self._last_sit_care_at = self._now_provider()
+        if self._reminder_task is None or self._reminder_task.done():
+            self._reminder_task = loop.create_task(
+                self._reminder_loop(),
+                name="scheduler-reminder-loop",
+            )
+        if self._decay_task is None or self._decay_task.done():
+            self._decay_task = loop.create_task(
+                self._decay_loop(),
+                name="scheduler-decay-loop",
+            )
+        if self._care_task is None or self._care_task.done():
+            self._care_task = loop.create_task(
+                self._proactive_care_loop(),
+                name="scheduler-proactive-care-loop",
+            )
+
+    async def stop(self) -> None:
+        """Gracefully cancel and await all background scheduler tasks."""
+        self._running = False
+        tasks = [
+            task
+            for task in (self._reminder_task, self._decay_task, self._care_task)
+            if task is not None
+        ]
+        self._reminder_task = None
+        self._decay_task = None
+        self._care_task = None
+
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+        for task in tasks:
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+
+
+__all__ = ["Scheduler"]

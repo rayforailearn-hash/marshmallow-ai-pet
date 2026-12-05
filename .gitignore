@@ -1,0 +1,26 @@
+# Secrets & local runtime data
+.env
+data/
+
+# Python environments & caches
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Packaging & build artifacts
+*.egg-info/
+dist/
+build/
+
+# IDE metadata
+.idea/
+.vscode/
+
+# Local Multi-Agent collaboration files & internal concept backups (kept locally only)
+.agents/
+AGENTS.md
+meeting_record/
+docs/AGENT_ORGANIZATION.md
+assets/concepts/pomeranian_style_d_backup.jpg

@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "format": {
+    "codec": "pcm_s16le",
+    "sample_rate": 44100,
+    "channels": 1,
+    "bit_depth": 16
+  },
+  "license": "CC0-1.0 (procedurally synthesized with Python stdlib)",
+  "sounds": {
+    "pet": {
+      "file": "pet_soft.wav",
+      "duration_s": 0.25,
+      "volume": 0.75,
+      "description": "柔和輕快的雙音撥弦/豎琴小音（G5 → B5）"
+    },
+    "feed": {
+      "file": "feed_crunch.wav",
+      "duration_s": 0.45,
+      "volume": 0.85,
+      "description": "兩段輕巧酥脆餅乾咀嚼感＋尾段可愛小亮音（E6）"
+    },
+    "pomodoro_start": {
+      "file": "pomodoro_start.wav",
+      "duration_s": 0.4,
+      "volume": 0.85,
+      "description": "溫潤木質馬林巴琴雙擊聲（C5 → G5）"
+    },
+    "pomodoro_done": {
+      "file": "pomodoro_done.wav",
+      "duration_s": 1.1,
+      "volume": 0.95,
+      "description": "溫暖卡林巴風鈴和弦（C5 → E5 → G5 → C6 柔緩餘韻）"
+    },
+    "reminder": {
+      "file": "reminder_bell.wav",
+      "duration_s": 0.75,
+      "volume": 0.9,
+      "description": "清亮溫和的小桌鈴叮咚雙音（A5 → E5）"
+    },
+    "level_up": {
+      "file": "level_up.wav",
+      "duration_s": 1.15,
+      "volume": 0.95,
+      "description": "輕快上行五音琶音慶祝（C5 → E5 → G5 → B5 → C6）"
+    }
+  }
+}

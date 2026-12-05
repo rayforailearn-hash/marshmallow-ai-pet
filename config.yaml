@@ -1,0 +1,42 @@
+pet:
+  name: "棉花糖"                  # 可於設定中自由改名（如 棉花糖 / 波波 / 球球）
+  species: "pomeranian"           # pomeranian（雪白繪本博美，風格 B）| shiba_inu
+  scale: 1.0
+  always_on_top: true
+  enable_roaming: true
+  quiet_hours: ["00:30", "07:30"]
+
+llm:
+  provider: "deepseek"            # gemini | deepseek | openai | alibaba | ollama | openai_compatible
+  model: "deepseek-chat"          # 例：deepseek-chat / gemini-3.5-flash-lite / qwen-max / qwen2.5
+  base_url: null                  # 自訂端點時填寫（如 Ollama / LM Studio / 中轉站）
+  api_key_env: "DEEPSEEK_API_KEY" # 對應 .env 中的環境變數名稱（換 Gemini 時改 GEMINI_API_KEY）
+  temperature: 0.7
+  timeout_seconds: 20
+  max_retries: 2
+  max_context_turns: 12
+
+assistant:
+  notes_file: "data/quick_notes.md"
+  max_clipboard_chars: 4000
+  app_whitelist: {}               # 例如 {"music": "C:/.../Spotify.exe", "docs": "https://..."}
+  default_pomodoro_minutes: 25    # 預設番茄鐘專注時長（分鐘）
+  pomodoro_presets: [15, 25, 45]  # 狀態面板快速預設分鐘數
+  fullscreen_auto_dnd: true       # 全螢幕遊戲／影片／簡報時自動進入免打擾
+  fullscreen_hide_pet: true       # 全螢幕自動免打擾時暫時隱藏棉花糖視窗
+  fullscreen_poll_seconds: 2.0    # 全螢幕偵測輪詢間隔（秒）
+  hotkeys_enabled: true           # 啟用 Windows 全域快捷鍵喚醒
+  hotkey_chat: "Ctrl+Shift+Space" # 全域快捷鍵：開啟對話氣泡
+  hotkey_todo: "Ctrl+Shift+T"     # 全域快捷鍵：開啟狀態與待辦面板
+  proactive_care_enabled: true    # 啟用系統高負載與久坐伸展溫柔提醒
+  system_health_interval_seconds: 60
+  system_cpu_threshold: 90.0
+  system_mem_threshold: 90.0
+  sit_reminder_minutes: 60        # 連續工作久坐提醒間隔（分鐘，0 為停用）
+
+sound:
+  enabled: true                   # 啟用輕量互動與提醒音效（assets/sounds/）
+  muted: false                    # 開機預設靜音狀態（執行期切換將保存於 SQLite）
+  volume: 0.7                     # 預設音量（0.0 ~ 1.0）
+  respect_quiet_hours: true       # 夜間安靜時段是否遵守靜音規則
+  quiet_hours_mode: "mute_all"    # mute_all（全靜音）| alerts_only（僅靜音主動提醒）

@@ -1,0 +1,132 @@
+{
+  "version": 1,
+  "canvas_size": [
+    128,
+    128
+  ],
+  "anchor": [
+    64,
+    128
+  ],
+  "states": {
+    "idle": {
+      "frames": [
+        "idle/frame_01.png",
+        "idle/frame_02.png",
+        "idle/frame_03.png"
+      ],
+      "fps": 5,
+      "loop": true,
+      "anchor": [
+        64,
+        128
+      ]
+    },
+    "walk": {
+      "frames": [
+        "walk/frame_01.png",
+        "walk/frame_02.png",
+        "walk/frame_03.png",
+        "walk/frame_04.png"
+      ],
+      "fps": 12,
+      "loop": true,
+      "anchor": [
+        64,
+        128
+      ]
+    },
+    "happy": {
+      "frames": [
+        "happy/frame_01.png",
+        "happy/frame_02.png",
+        "happy/frame_03.png"
+      ],
+      "fps": 12,
+      "loop": true,
+      "anchor": [
+        64,
+        128
+      ]
+    },
+    "thinking": {
+      "frames": [
+        "thinking/frame_01.png",
+        "thinking/frame_02.png",
+        "thinking/frame_03.png"
+      ],
+      "fps": 12,
+      "loop": true,
+      "anchor": [
+        64,
+        128
+      ]
+    },
+    "working": {
+      "frames": [
+        "working/frame_01.png",
+        "working/frame_02.png",
+        "working/frame_03.png"
+      ],
+      "fps": 12,
+      "loop": true,
+      "anchor": [
+        64,
+        128
+      ]
+    },
+    "sleeping": {
+      "frames": [
+        "sleeping/frame_01.png",
+        "sleeping/frame_02.png",
+        "sleeping/frame_03.png"
+      ],
+      "fps": 4,
+      "loop": true,
+      "anchor": [
+        64,
+        128
+      ]
+    },
+    "tired": {
+      "frames": [
+        "tired/frame_01.png",
+        "tired/frame_02.png",
+        "tired/frame_03.png"
+      ],
+      "fps": 5,
+      "loop": true,
+      "anchor": [
+        64,
+        128
+      ]
+    },
+    "alert": {
+      "frames": [
+        "alert/frame_01.png",
+        "alert/frame_02.png",
+        "alert/frame_03.png"
+      ],
+      "fps": 14,
+      "loop": true,
+      "anchor": [
+        64,
+        128
+      ]
+    },
+    "eating": {
+      "frames": [
+        "eating/frame_01.png",
+        "eating/frame_02.png",
+        "eating/frame_03.png",
+        "eating/frame_04.png"
+      ],
+      "fps": 12,
+      "loop": true,
+      "anchor": [
+        64,
+        128
+      ]
+    }
+  }
+}
