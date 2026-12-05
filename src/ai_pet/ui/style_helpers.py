@@ -73,11 +73,11 @@ QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {{
     width: 10px;
     height: 10px;
 }}
-QComboBox {{
+QComboBox, QDateTimeEdit {{
     padding-right: 28px;
     min-height: 22px;
 }}
-QComboBox::drop-down {{
+QComboBox::drop-down, QDateTimeEdit::drop-down {{
     subcontrol-origin: border;
     subcontrol-position: top right;
     width: 24px;
@@ -87,10 +87,10 @@ QComboBox::drop-down {{
     background-color: #EDF6FC;
     margin: 1px 1px 1px 0px;
 }}
-QComboBox::drop-down:hover {{
+QComboBox::drop-down:hover, QDateTimeEdit::drop-down:hover {{
     background-color: #DCEEF9;
 }}
-QComboBox::down-arrow {{
+QComboBox::down-arrow, QDateTimeEdit::down-arrow {{
     image: url("{chev_url}");
     width: 12px;
     height: 12px;

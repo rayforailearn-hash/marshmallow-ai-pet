@@ -481,6 +481,7 @@ class ChatBubble(QWidget):
         self._unsubscribers: list[Callable[[], None]] = [
             self._event_bus.subscribe(EventName.OPEN_CHAT_INPUT, self._on_open_chat_input),
             self._event_bus.subscribe(EventName.RADIAL_MENU_OPENED, self._on_radial_menu_opened),
+            self._event_bus.subscribe(EventName.OPEN_TODO_BUBBLE, self._on_radial_menu_opened),
             self._event_bus.subscribe(EventName.PET_CLICKED, self._on_pet_clicked),
             self._event_bus.subscribe(EventName.PET_DOUBLE_CLICKED, self._on_pet_double_clicked),
             self._event_bus.subscribe(EventName.SHOW_REPLY, self._on_show_reply),

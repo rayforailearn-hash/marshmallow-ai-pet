@@ -47,6 +47,7 @@ class EventName(StrEnum):
     TOGGLE_DND = "toggle_dnd"
     DND_CHANGED = "dnd_changed"
     OPEN_CHAT_INPUT = "open_chat_input"
+    OPEN_TODO_BUBBLE = "open_todo_bubble"
     RADIAL_MENU_OPENED = "radial_menu_opened"
     OPEN_STATUS_PANEL = "open_status_panel"
     OPEN_SETTINGS = "open_settings"
@@ -256,6 +257,7 @@ class CreateTodoPayload:
     title: str
     kind: str = "todo"
     due_minutes: int | None = None
+    due_at: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

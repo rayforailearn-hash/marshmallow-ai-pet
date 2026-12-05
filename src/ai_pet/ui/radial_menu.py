@@ -44,13 +44,14 @@ from ai_pet.core.event_bus import (
 
 SUBMENU_GROUPS: dict[str, tuple[str, ...]] = {
     "clipboard_group": ("translate_clipboard", "summarize_clipboard"),
-    "more_group": ("system_stats", "toggle_skin", "toggle_dnd", "open_settings", "reset_position", "quit"),
+    "more_group": ("nap_or_wake", "system_stats", "toggle_skin", "toggle_dnd", "open_settings", "quit"),
 }
 
 RADIAL_ACTION_LABELS: dict[str, dict[str, str]] = {
     "zh_TW": {
         "open_chat_input": "對話",
         "screenshot_qa": "截圖問答",
+        "open_todo_bubble": "待辦",
         "start_pomodoro": "番茄鐘",
         "feed_pet": "餵餅乾",
         "clipboard_group": "剪貼簿▸",
@@ -69,12 +70,13 @@ RADIAL_ACTION_LABELS: dict[str, dict[str, str]] = {
         # Full descriptive names for SettingsDialog customizer
         "desc_open_chat_input": "開啟對話氣泡",
         "desc_screenshot_qa": "螢幕框選截圖問答",
+        "desc_open_todo_bubble": "開啟浮動待辦與提醒對話框",
         "desc_start_pomodoro": "開始專注番茄鐘",
         "desc_feed_pet": "餵小餅乾",
         "desc_clipboard_group": "剪貼簿子選單（翻譯／摘要）",
         "desc_nap_or_wake": "小睡／叫醒（自動依狀態切換）",
         "desc_open_status_panel": "開啟伴侶狀態面板",
-        "desc_more_group": "更多子選單（系統／皮膚／勿擾／設定／復位／退出）",
+        "desc_more_group": "更多子選單（小睡／系統／皮膚／勿擾／設定／退出）",
         "desc_translate_clipboard": "翻譯剪貼簿",
         "desc_summarize_clipboard": "摘要剪貼簿",
         "desc_system_stats": "查詢系統狀態",
@@ -92,6 +94,7 @@ RADIAL_ACTION_LABELS: dict[str, dict[str, str]] = {
     "en": {
         "open_chat_input": "Chat",
         "screenshot_qa": "Snip Q&A",
+        "open_todo_bubble": "Todos",
         "start_pomodoro": "Pomodoro",
         "feed_pet": "Feed",
         "clipboard_group": "Clip ▸",
@@ -110,12 +113,13 @@ RADIAL_ACTION_LABELS: dict[str, dict[str, str]] = {
         # Full descriptive names for SettingsDialog customizer
         "desc_open_chat_input": "Open Chat Bubble",
         "desc_screenshot_qa": "Screen Region Snip Q&A",
+        "desc_open_todo_bubble": "Open Floating Todo & Reminder Dialog",
         "desc_start_pomodoro": "Start Focus Pomodoro",
         "desc_feed_pet": "Feed Cookie",
         "desc_clipboard_group": "Clipboard Submenu (Translate / Summarize)",
         "desc_nap_or_wake": "Nap / Wake Up (auto-adapts)",
         "desc_open_status_panel": "Open Companion Status Panel",
-        "desc_more_group": "More Submenu (System / Skin / DND / Settings / Center / Quit)",
+        "desc_more_group": "More Submenu (Nap / System / Skin / DND / Settings / Quit)",
         "desc_translate_clipboard": "Translate Clipboard",
         "desc_summarize_clipboard": "Summarize Clipboard",
         "desc_system_stats": "Check System Status",
@@ -207,6 +211,15 @@ def _draw_action_icon(
             painter.drawLine(QPointF(sx * 4.0, sy * 7.5), QPointF(sx * 8.0, sy * 7.5))
         painter.drawLine(QPointF(-3.5, -3.5), QPointF(3.5, 3.5))
         painter.drawLine(QPointF(3.5, -3.5), QPointF(-3.5, 3.5))
+
+    elif key == "open_todo_bubble":
+        # Rounded checkbox with crisp checkmark
+        painter.drawRoundedRect(QRectF(-7.2, -7.2, 14.4, 14.4), 3.0, 3.0)
+        chk = QPainterPath()
+        chk.moveTo(-3.8, 0.2)
+        chk.lineTo(-1.0, 3.2)
+        chk.lineTo(4.2, -3.0)
+        painter.drawPath(chk)
 
     elif key == "start_pomodoro":
         # Tomato timer clock
@@ -676,6 +689,8 @@ class RadialMenu(QWidget):
             self._event_bus.emit_nowait(EventName.OPEN_CHAT_INPUT, None)
         elif key == "screenshot_qa":
             self._event_bus.emit_nowait(EventName.REQUEST_SCREENSHOT, None)
+        elif key == "open_todo_bubble":
+            self._event_bus.emit_nowait(EventName.OPEN_TODO_BUBBLE, None)
         elif key == "start_pomodoro":
             self._event_bus.emit_nowait(
                 EventName.CREATE_TODO,

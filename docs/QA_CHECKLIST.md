@@ -14,7 +14,7 @@
 ```powershell
 $env:QT_QPA_PLATFORM='offscreen'; .\.venv\Scripts\python.exe -m pytest -v
 ```
-- **通過標準**：所有測試全數 `PASSED`（目前 `v0.3.1` 基準為 **111 passed**），包含：
+- **通過標準**：所有測試全數 `PASSED`（目前 `v0.3.2` 基準為 **116 passed**），包含：
   - AST 層級隔離（`ui/` 零 `pydantic_ai`/`sqlite3`/`time.sleep`；`core/` 與 `storage/` 零 `PySide6`/`qasync`）
   - 零硬編碼 API Key 掃描與安全邊界（筆記路徑穿越阻擋、拖放 `.exe` 阻擋、啟動器嚴格白名單）
   - 繪本風＋3D 植絨風雙皮膚共 66 幀 `128×128` RGBA PNG 與 6 組 WAV 音效規格驗證

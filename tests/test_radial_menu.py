@@ -69,6 +69,7 @@ def test_radial_menu_style2_bubbles_outer_arc_submenus_and_corner_clamping(
     emitted: list[tuple[EventName, object]] = []
     for ev in (
         EventName.OPEN_CHAT_INPUT,
+        EventName.OPEN_TODO_BUBBLE,
         EventName.REQUEST_SCREENSHOT,
         EventName.CREATE_TODO,
         EventName.FEED_PET,
@@ -149,16 +150,24 @@ def test_radial_menu_style2_bubbles_outer_arc_submenus_and_corner_clamping(
         assert isinstance(emitted[-1][1], SkinChangedPayload)
         assert emitted[-1][1].skin == "flocked_3d"
 
-        # 5. Dynamic nap_or_wake switches label and event based on sleeping state + i18n
+        # 5. Main ring default includes open_todo_bubble; more_group includes dynamic nap_or_wake
         menu.open_around(corner_pet, current_state="idle")
-        nap_node = next(n for n in menu.main_bubbles if n.key == "nap_or_wake")
+        todo_node = next(n for n in menu.main_bubbles if n.key == "open_todo_bubble")
+        assert todo_node.label == "待辦"
+        menu.trigger_action_key("open_todo_bubble")
+        assert emitted[-1][0] == EventName.OPEN_TODO_BUBBLE
+
+        menu.open_around(corner_pet, current_state="idle")
+        menu.toggle_group("more_group")
+        nap_node = next(n for n in menu.sub_bubbles if n.key == "nap_or_wake")
         assert nap_node.label == "小睡"
         menu.trigger_action_key("nap_or_wake")
         assert emitted[-1][0] == EventName.NAP_REQUESTED
 
         menu.set_language("en")
         menu.open_around(corner_pet, current_state="sleeping")
-        wake_node = next(n for n in menu.main_bubbles if n.key == "nap_or_wake")
+        menu.toggle_group("more_group")
+        wake_node = next(n for n in menu.sub_bubbles if n.key == "nap_or_wake")
         assert wake_node.label == "Wake"
         menu.trigger_action_key("nap_or_wake")
         assert emitted[-1][0] == EventName.WAKE_REQUESTED

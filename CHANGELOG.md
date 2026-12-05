@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-06
+
+### Added
+- **Floating Quick Todo & Reminder Dialog (`TodoBubble`)**: Added `src/ai_pet/ui/todo_bubble.py` anchored beside Marshmallow with quick todo entry, check-to-complete, delete, pending/all filter, live `zh_TW`/`en` sync, and a collapsible `🔔` reminder time bar (`+10m` / `+30m` / `+1h` presets + calendar `QDateTimeEdit`). Pinned `open_todo_bubble` (`Todos`) into the default 8-slot radial wheel (moving `nap_or_wake` cleanly into `More ▸`).
+- **Scheduled Exact-Time Reminders in UI & Scheduler**: Extended `CreateTodoPayload` with optional ISO `due_at`, upgraded `Scheduler` to automatically schedule timed reminders that fire alerts with chime + 5-min snooze, and added the same collapsible `🔔` reminder time bar to `StatusPanel`.
+- **Test Coverage**: Expanded automated test suite to **116 passing tests** including `tests/test_todo_bubble.py` and UI control regression tests.
+
+### Fixed
+- **Windows 11 SpinBox / ComboBox / DateTimeEdit Buttons**: Added crisp antialiased vector arrow icons (`assets/icons/arrow_up.png`, `arrow_down.png`, `chevron_down.png`) and shared `style_helpers.py` QSS so Qt6 rounded form controls never render blank double-boxes on Windows 11.
+- **Wider Radial Wheel Clearance & Auto-Hide Mutual Exclusion**: Expanded `RadialMenu` orbit radius (`92px → 112px`, outer submenu `152px → 174px`) for breathing room around Marshmallow, and added `EventName.RADIAL_MENU_OPENED` so opening the radial menu, chat bubble, or todo bubble automatically hides the others to prevent overlap.
+
 ## [0.3.1] - 2026-12-06
 
 ### Added

@@ -11,10 +11,10 @@ pet:
   radial_menu_actions:            # 右鍵懸浮泡泡轉盤自訂項目（3～8 格，可於偏好設定調整）
     - "open_chat_input"
     - "screenshot_qa"
+    - "open_todo_bubble"
     - "start_pomodoro"
     - "feed_pet"
     - "clipboard_group"
-    - "nap_or_wake"
     - "open_status_panel"
     - "more_group"
 

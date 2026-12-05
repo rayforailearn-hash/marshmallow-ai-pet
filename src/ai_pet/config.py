@@ -26,10 +26,10 @@ SkinType = Literal["storybook", "flocked_3d"]
 DEFAULT_RADIAL_MENU_ACTIONS: tuple[str, ...] = (
     "open_chat_input",
     "screenshot_qa",
+    "open_todo_bubble",
     "start_pomodoro",
     "feed_pet",
     "clipboard_group",
-    "nap_or_wake",
     "open_status_panel",
     "more_group",
 )
@@ -37,12 +37,13 @@ DEFAULT_RADIAL_MENU_ACTIONS: tuple[str, ...] = (
 ALL_RADIAL_MENU_ACTIONS: tuple[str, ...] = (
     "open_chat_input",
     "screenshot_qa",
+    "open_todo_bubble",
     "start_pomodoro",
     "feed_pet",
     "clipboard_group",
-    "nap_or_wake",
     "open_status_panel",
     "more_group",
+    "nap_or_wake",
     "translate_clipboard",
     "summarize_clipboard",
     "system_stats",

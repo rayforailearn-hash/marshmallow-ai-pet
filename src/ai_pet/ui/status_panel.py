@@ -6,10 +6,11 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any
 
-from PySide6.QtCore import QEvent, QObject, QSignalBlocker, Qt, QTimer
+from PySide6.QtCore import QDateTime, QEvent, QObject, QSignalBlocker, Qt, QTimer
 from PySide6.QtGui import QKeyEvent
 from PySide6.QtWidgets import (
     QComboBox,
+    QDateTimeEdit,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -99,6 +100,12 @@ _I18N: dict[str, dict[str, str]] = {
         "delete_selected": "刪除選取",
         "todo_placeholder": "輸入新待辦事項，按 Enter 新增...",
         "add_button": "新增",
+        "todo_bell_tooltip": "加入／取消提醒時間（到期自動響鈴）",
+        "todo_rem_label": "🔔 提醒時間",
+        "todo_rem_clear": "取消提醒",
+        "todo_rem_10": "+10分",
+        "todo_rem_30": "+30分",
+        "todo_rem_60": "+1小時",
         "kind_todo": "待辦",
         "kind_reminder": "提醒",
         "kind_pomodoro": "番茄鐘",
@@ -163,6 +170,12 @@ _I18N: dict[str, dict[str, str]] = {
         "delete_selected": "Delete",
         "todo_placeholder": "Add a new todo and press Enter...",
         "add_button": "Add",
+        "todo_bell_tooltip": "Toggle reminder time (alerts with chime when due)",
+        "todo_rem_label": "🔔 Remind At",
+        "todo_rem_clear": "No Alert",
+        "todo_rem_10": "+10m",
+        "todo_rem_30": "+30m",
+        "todo_rem_60": "+1h",
         "kind_todo": "Todo",
         "kind_reminder": "Reminder",
         "kind_pomodoro": "Pomodoro",
@@ -394,13 +407,32 @@ QPushButton#primaryButton:hover {
 QPushButton#primaryButton:pressed {
     background-color: #3E84AE;
 }
-QLineEdit#todoInput, QLineEdit#memorySearchInput, QLineEdit#memoryInput, QSpinBox#pomodoroSpin, QSpinBox#memoryImportanceSpin, QComboBox#notesCombo, QComboBox#memoryCategoryCombo {
+QLineEdit#todoInput, QLineEdit#memorySearchInput, QLineEdit#memoryInput, QSpinBox#pomodoroSpin, QSpinBox#memoryImportanceSpin, QComboBox#notesCombo, QComboBox#memoryCategoryCombo, QDateTimeEdit#todoReminderDt {
     background-color: #FFFFFF;
     color: #3D2E25;
     border: 1.5px solid #C4DDF0;
     border-radius: 8px;
     padding: 4px 8px;
     font-size: 9pt;
+}
+QFrame#todoReminderBar {
+    background-color: #FFF8EB;
+    border: 1px solid #E9CA92;
+    border-radius: 8px;
+}
+QPushButton#todoBellButton {
+    background-color: #EDF6FC;
+    color: #3B5F7A;
+    border: 1.5px solid #C1DFEF;
+    border-radius: 8px;
+    padding: 4px 8px;
+    font-size: 9pt;
+    font-weight: 700;
+}
+QPushButton#todoBellButton:checked {
+    background-color: #FFF0CC;
+    color: #8A5200;
+    border-color: #E0A84B;
 }
 QLineEdit#todoInput:focus, QLineEdit#memorySearchInput:focus, QLineEdit#memoryInput:focus, QSpinBox#pomodoroSpin:focus, QSpinBox#memoryImportanceSpin:focus, QComboBox#notesCombo:focus, QComboBox#memoryCategoryCombo:focus {
     border-color: #5FA8D3;
@@ -794,12 +826,60 @@ class StatusPanel(QWidget):
         self._todo_input.returnPressed.connect(self._on_add_todo_clicked)
         todo_input_row.addWidget(self._todo_input, 1)
 
+        self._todo_bell_button = QPushButton("🔔", todo_card)
+        self._todo_bell_button.setObjectName("todoBellButton")
+        self._todo_bell_button.setCheckable(True)
+        self._todo_bell_button.setChecked(False)
+        self._todo_bell_button.toggled.connect(self._on_todo_bell_toggled)
+        todo_input_row.addWidget(self._todo_bell_button)
+
         self._add_todo_button = QPushButton("新增", todo_card)
         self._add_todo_button.setObjectName("primaryButton")
         self._add_todo_button.clicked.connect(self._on_add_todo_clicked)
         todo_input_row.addWidget(self._add_todo_button)
 
         todo_vbox.addLayout(todo_input_row)
+
+        self._todo_reminder_bar = QFrame(todo_card)
+        self._todo_reminder_bar.setObjectName("todoReminderBar")
+        rem_vbox = QVBoxLayout(self._todo_reminder_bar)
+        rem_vbox.setContentsMargins(8, 6, 8, 6)
+        rem_vbox.setSpacing(5)
+
+        rem_top = QHBoxLayout()
+        rem_top.setContentsMargins(0, 0, 0, 0)
+        rem_top.setSpacing(5)
+        self._todo_rem_label = QLabel("🔔 提醒時間", self._todo_reminder_bar)
+        self._todo_rem_label.setObjectName("statLabel")
+        rem_top.addWidget(self._todo_rem_label)
+        rem_top.addStretch(1)
+        self._todo_rem_presets: list[tuple[int, QPushButton]] = []
+        for mins in (10, 30, 60):
+            pbtn = QPushButton(f"+{mins}分", self._todo_reminder_bar)
+            pbtn.setObjectName("presetButton")
+            pbtn.clicked.connect(lambda _c=False, m=mins: self._set_todo_reminder_offset(m))
+            rem_top.addWidget(pbtn)
+            self._todo_rem_presets.append((mins, pbtn))
+        rem_vbox.addLayout(rem_top)
+
+        rem_bottom = QHBoxLayout()
+        rem_bottom.setContentsMargins(0, 0, 0, 0)
+        rem_bottom.setSpacing(6)
+        self._todo_reminder_dt = QDateTimeEdit(self._todo_reminder_bar)
+        self._todo_reminder_dt.setObjectName("todoReminderDt")
+        self._todo_reminder_dt.setDisplayFormat("yyyy-MM-dd HH:mm")
+        self._todo_reminder_dt.setCalendarPopup(True)
+        self._todo_reminder_dt.setDateTime(QDateTime.currentDateTime().addSecs(1800))
+        rem_bottom.addWidget(self._todo_reminder_dt, 1)
+
+        self._todo_rem_clear_button = QPushButton("取消提醒", self._todo_reminder_bar)
+        self._todo_rem_clear_button.setObjectName("actionButton")
+        self._todo_rem_clear_button.clicked.connect(lambda: self._todo_bell_button.setChecked(False))
+        rem_bottom.addWidget(self._todo_rem_clear_button)
+        rem_vbox.addLayout(rem_bottom)
+
+        self._todo_reminder_bar.hide()
+        todo_vbox.addWidget(self._todo_reminder_bar)
 
         self._todo_list = QListWidget(todo_card)
         self._todo_list.setObjectName("todoList")
@@ -1264,6 +1344,11 @@ class StatusPanel(QWidget):
         self._todo_title_label.setText(self._t("todo_title"))
         self._delete_todo_button.setText(self._t("delete_selected"))
         self._todo_input.setPlaceholderText(self._t("todo_placeholder"))
+        self._todo_bell_button.setToolTip(self._t("todo_bell_tooltip"))
+        self._todo_rem_label.setText(self._t("todo_rem_label"))
+        self._todo_rem_clear_button.setText(self._t("todo_rem_clear"))
+        for mins, pbtn in self._todo_rem_presets:
+            pbtn.setText(self._t(f"todo_rem_{mins}"))
         self._add_todo_button.setText(self._t("add_button"))
 
         self._notes_label.setText(self._t("notes_label"))
@@ -1462,17 +1547,62 @@ class StatusPanel(QWidget):
         finally:
             del blocker
 
-    def add_todo(self, title: str, *, kind: str = "todo", due_minutes: int | None = None) -> bool:
-        """Emit CREATE_TODO for a non-empty todo title."""
+    @property
+    def todo_bell_button(self) -> QPushButton:
+        return self._todo_bell_button
+
+    @property
+    def todo_reminder_dt(self) -> QDateTimeEdit:
+        return self._todo_reminder_dt
+
+    def _on_todo_bell_toggled(self, checked: bool) -> None:
+        if checked:
+            self._todo_reminder_dt.setDateTime(QDateTime.currentDateTime().addSecs(1800))
+            self._todo_reminder_bar.show()
+        else:
+            self._todo_reminder_bar.hide()
+
+    def _set_todo_reminder_offset(self, minutes: int) -> None:
+        target = datetime.now() + timedelta(minutes=max(1, int(minutes)))
+        self._todo_reminder_dt.setDateTime(
+            QDateTime(target.year, target.month, target.day, target.hour, target.minute, 0)
+        )
+        if not self._todo_bell_button.isChecked():
+            self._todo_bell_button.setChecked(True)
+
+    def add_todo(
+        self,
+        title: str,
+        *,
+        kind: str = "todo",
+        due_minutes: int | None = None,
+        due_at: str | None = None,
+    ) -> bool:
+        """Emit CREATE_TODO for a non-empty todo title (with optional reminder time)."""
         if self._cleaned_up:
             return False
         cleaned = title.strip()
         if not cleaned:
             return False
+
+        resolved_kind = kind
+        resolved_due_at = due_at
+        if resolved_due_at is None and due_minutes is None and self._todo_bell_button.isChecked():
+            dt_val = self._todo_reminder_dt.dateTime().toPython()
+            if isinstance(dt_val, datetime):
+                resolved_due_at = dt_val.replace(second=0, microsecond=0).isoformat()
+                if resolved_kind == "todo":
+                    resolved_kind = "reminder"
+
         self._todo_input.clear()
         self._event_bus.emit_nowait(
             EventName.CREATE_TODO,
-            CreateTodoPayload(title=cleaned, kind=kind, due_minutes=due_minutes),
+            CreateTodoPayload(
+                title=cleaned,
+                kind=resolved_kind,
+                due_minutes=due_minutes,
+                due_at=resolved_due_at,
+            ),
         )
         return True
 

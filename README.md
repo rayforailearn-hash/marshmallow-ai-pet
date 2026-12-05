@@ -15,7 +15,7 @@ A Windows desktop AI companion that blends a **practical local desktop assistant
 
 Meet **Marshmallow (棉花糖)**—a fluffy white storybook-style Pomeranian wearing a pastel sky-blue bow. She peacefully roams, naps, and keeps you company on your desktop; whenever you need a hand, she translates or summarizes your clipboard, records and previews Markdown quick notes, manages todos and Pomodoro focus sessions, checks system resources, launches whitelisted apps or URLs, and levels up with unique personality traits as you work together.
 
-> **Current Version**: `v0.3.1` (see [CHANGELOG.md](CHANGELOG.md); 111 automated tests passing)
+> **Current Version**: `v0.3.2` (see [CHANGELOG.md](CHANGELOG.md); 116 automated tests passing)
 
 ---
 
@@ -100,7 +100,7 @@ Meet **Marshmallow (棉花糖)**—a fluffy white storybook-style Pomeranian wea
 | **`Ctrl+Shift+S`** | Trigger screen-region Screenshot Q&A overlay (`Esc` to cancel) |
 
 ### Right-Click Floating Orbit Bubble Menu (Customizable 3–8 Slots)
-- **Default 8-Slot Ring**: 6 direct bubbles (`Chat`, `Snip Q&A`, `Pomodoro`, `Feed`, dynamic `Nap / Wake`, `Status`) + 2 outer-arc submenu groups (`Clipboard ▸` → Translate / Summarize; `More ▸` → System Status, Switch Skin, DND, Preferences, Reset Position, Quit).
+- **Default 8-Slot Ring**: 6 direct bubbles (`Chat`, `Snip Q&A`, `Todos` opening the floating Quick Todo & Reminder dialog with collapsible `🔔` time picker, `Pomodoro`, `Feed`, `Status`) + 2 outer-arc submenu groups (`Clipboard ▸` → Translate / Summarize; `More ▸` → dynamic `Nap / Wake`, System Status, Switch Skin, DND, Preferences, Quit).
 - **Corner-Safe & Customizable**: Automatically shifts inside screen bounds when near corners or the taskbar, and lets you pick & reorder 3–8 pinned bubbles in **Preferences → Radial Menu** (`config.yaml`: `pet.radial_menu_actions`).
 
 ### Chat Bubble Quick Actions
@@ -297,7 +297,7 @@ marshmallow-ai-pet/
 All tests run offline using PydanticAI `TestModel` / `FunctionModel` mocks and Qt `offscreen` mode (**zero live API cost**), including AST layer-isolation checks and secret-hygiene scans. See [QA_CHECKLIST.md](docs/QA_CHECKLIST.md) for the complete automated commands and Windows manual UAT checklist.
 
 ```powershell
-# Run full test suite (111 tests)
+# Run full test suite (116 tests)
 $env:QT_QPA_PLATFORM='offscreen'
 .\.venv\Scripts\python.exe -m pytest -v
 

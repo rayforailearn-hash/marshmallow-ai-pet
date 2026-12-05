@@ -274,6 +274,7 @@ class PetWindow(QWidget):
             self._event_bus.subscribe(EventName.LANGUAGE_CHANGED, self._on_language_changed),
             self._event_bus.subscribe(EventName.SKIN_CHANGED, self._on_skin_changed),
             self._event_bus.subscribe(EventName.OPEN_CHAT_INPUT, self._on_close_radial_menu),
+            self._event_bus.subscribe(EventName.OPEN_TODO_BUBBLE, self._on_close_radial_menu),
         ]
 
         self._update_window_mask()

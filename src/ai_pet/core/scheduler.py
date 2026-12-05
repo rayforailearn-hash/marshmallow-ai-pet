@@ -328,10 +328,20 @@ class Scheduler:
 
             kind = payload.kind if payload.kind in _VALID_KINDS else "todo"
             due_at: datetime | None = None
-            if payload.due_minutes is not None:
+            raw_due_at = getattr(payload, "due_at", None)
+            if isinstance(raw_due_at, str) and raw_due_at.strip():
+                try:
+                    due_at = datetime.fromisoformat(raw_due_at.strip())
+                except ValueError:
+                    logger.warning("Ignoring invalid due_at ISO timestamp: %r", raw_due_at)
+                    due_at = None
+            if due_at is None and payload.due_minutes is not None:
                 due_at = datetime.now() + timedelta(minutes=max(0, int(payload.due_minutes)))
-            elif kind == "pomodoro":
+            elif due_at is None and kind == "pomodoro":
                 due_at = datetime.now() + timedelta(minutes=25)
+
+            if due_at is not None and kind == "todo":
+                kind = "reminder"
 
             record = self._todo_repo.create(title=title, kind=kind, due_at=due_at)
             if kind == "pomodoro":
@@ -447,6 +457,7 @@ class Scheduler:
         return [
             self._event_bus.subscribe(EventName.REQUEST_TODOS, _on_request_todos),
             self._event_bus.subscribe(EventName.OPEN_STATUS_PANEL, _on_open_status_panel),
+            self._event_bus.subscribe(EventName.OPEN_TODO_BUBBLE, _on_request_todos),
             self._event_bus.subscribe(EventName.CREATE_TODO, _on_create_todo),
             self._event_bus.subscribe(EventName.COMPLETE_TODO, _on_complete_todo),
             self._event_bus.subscribe(EventName.DELETE_TODO, _on_delete_todo),

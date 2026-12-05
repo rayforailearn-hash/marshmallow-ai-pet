@@ -68,6 +68,7 @@ from ai_pet.ui.settings_dialog import SettingsDialog
 from ai_pet.ui.sound_manager import SoundManager
 from ai_pet.ui.sprite_renderer import SpriteRenderer
 from ai_pet.ui.status_panel import StatusPanel
+from ai_pet.ui.todo_bubble import TodoBubble
 from ai_pet.ui.tray import MarshmallowTray
 
 logger = logging.getLogger(__name__)
@@ -95,6 +96,7 @@ class AppComponents:
     tool_registry: ToolRegistry
     orchestrator: AgentOrchestrator
     chat_bubble: ChatBubble
+    todo_bubble: TodoBubble
     status_panel: StatusPanel
     settings_repo: SettingsRepository
     note_service: NoteService
@@ -244,6 +246,8 @@ def shutdown_components(
 
     with contextlib.suppress(RuntimeError, TypeError):
         components.window.position_changed.disconnect(components.chat_bubble.reposition_near)
+    with contextlib.suppress(RuntimeError, TypeError):
+        components.window.position_changed.disconnect(components.todo_bubble.reposition_near)
 
     try:
         components.screenshot_overlay.cleanup()
@@ -269,6 +273,11 @@ def shutdown_components(
         components.sound_manager.cleanup()
     except Exception:
         logger.exception("Error during SoundManager cleanup")
+
+    try:
+        components.todo_bubble.cleanup()
+    except Exception:
+        logger.exception("Error during TodoBubble cleanup")
 
     try:
         components.chat_bubble.cleanup()
@@ -457,6 +466,7 @@ def create_app_components(
     window = PetWindow(event_bus, renderer, resolved_config)
     tray = MarshmallowTray(event_bus, resolved_config)
     chat_bubble = ChatBubble(event_bus, resolved_config)
+    todo_bubble = TodoBubble(event_bus, resolved_config)
     status_panel = StatusPanel(event_bus, resolved_config)
     settings_dialog = SettingsDialog(event_bus, resolved_config)
     screenshot_overlay = ScreenshotOverlay(event_bus, language=initial_language)
@@ -507,11 +517,14 @@ def create_app_components(
     status_panel.set_skin(initial_skin)
     settings_dialog.set_language(initial_language)
     chat_bubble.set_language(initial_language)
+    todo_bubble.set_language(initial_language)
     tray.set_language(initial_language)
     window.set_language(initial_language)
 
     window.position_changed.connect(chat_bubble.reposition_near)
+    window.position_changed.connect(todo_bubble.reposition_near)
     chat_bubble.reposition_near(window.frameGeometry())
+    todo_bubble.reposition_near(window.frameGeometry())
 
     components = AppComponents(
         config=resolved_config,
@@ -529,6 +542,7 @@ def create_app_components(
         tool_registry=tool_registry,
         orchestrator=orchestrator,
         chat_bubble=chat_bubble,
+        todo_bubble=todo_bubble,
         status_panel=status_panel,
         settings_repo=settings_repo,
         note_service=note_service,
@@ -598,6 +612,7 @@ def create_app_components(
                 if components.window.isVisible():
                     components._hidden_by_fullscreen = True
                     components.chat_bubble.hide()
+                    components.todo_bubble.hide()
                     components.window.hide()
             elif components._hidden_by_fullscreen:
                 components._hidden_by_fullscreen = False
@@ -690,6 +705,7 @@ def create_app_components(
         sound_manager.update_config(new_cfg)
         status_panel.update_config(new_cfg)
         chat_bubble.update_config(new_cfg)
+        todo_bubble.update_config(new_cfg)
         tray.update_config(new_cfg)
         window.update_config(new_cfg)
         fullscreen_monitor.reconfigure(
