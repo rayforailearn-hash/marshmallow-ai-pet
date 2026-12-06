@@ -1,8 +1,68 @@
-"""Shared PySide6 stylesheet helpers for crisp cross-DPI Windows 11 form controls."""
+"""Shared PySide6 theme QSS, screen geometry, and bilingual UI helper utilities."""
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
+
+from PySide6.QtCore import QPoint, QRect
+from PySide6.QtGui import QGuiApplication, QScreen
+
+QUICK_ACTION_PROMPTS: dict[str, dict[str, str]] = {
+    "zh_TW": {
+        "prompt_translate": "請幫我翻譯目前剪貼簿裡的文字，並把結果寫回剪貼簿",
+        "prompt_summarize": "請幫我摘要目前剪貼簿裡的重點內容",
+        "prompt_system_stats": "幫我查看目前電腦的系統資源狀態",
+        "pomodoro_title": "專注番茄鐘",
+    },
+    "en": {
+        "prompt_translate": "Please translate the text currently in my clipboard and write the result back to the clipboard.",
+        "prompt_summarize": "Please summarize the key points of the text currently in my clipboard.",
+        "prompt_system_stats": "Please check my computer's current system resource status.",
+        "pomodoro_title": "Focus Pomodoro",
+    },
+}
+
+
+def translate_text(
+    i18n_table: Mapping[str, Mapping[str, str]],
+    language: str,
+    key: str,
+    **kwargs: Any,
+) -> str:
+    """Look up localized UI text from `i18n_table` with `zh_TW` fallback and format args."""
+    strings = i18n_table.get(language, i18n_table["zh_TW"])
+    template = strings.get(key, i18n_table["zh_TW"].get(key, key))
+    return template.format(**kwargs) if kwargs else template
+
+
+def squared_distance_to_rect(point: QPoint, rect: QRect) -> int:
+    """Return squared Euclidean distance from `point` to the nearest point inside `rect`."""
+    cx = max(rect.left(), min(point.x(), rect.right()))
+    cy = max(rect.top(), min(point.y(), rect.bottom()))
+    dx = point.x() - cx
+    dy = point.y() - cy
+    return dx * dx + dy * dy
+
+
+def select_target_screen(point: QPoint) -> QScreen | None:
+    """Pick the screen containing `point`, or the nearest available screen."""
+    screens = QGuiApplication.screens()
+    if not screens:
+        return QGuiApplication.primaryScreen()
+
+    for screen in screens:
+        if screen.availableGeometry().contains(point):
+            return screen
+    for screen in screens:
+        if screen.geometry().contains(point):
+            return screen
+
+    return min(
+        screens,
+        key=lambda scr: squared_distance_to_rect(point, scr.availableGeometry()),
+    )
 
 
 def _resolve_icons_dir() -> Path:
@@ -13,6 +73,121 @@ def _resolve_icons_dir() -> Path:
     if repo_icons.is_dir():
         return repo_icons.resolve()
     return cwd_icons.resolve()
+
+
+def build_marshmallow_base_qss() -> str:
+    """Return shared pastel sky-blue & warm-cream Marshmallow widget QSS rules."""
+    return """
+QFrame#sectionCard {
+    background-color: #FFFFFF;
+    border: 1.5px solid #D4E6F2;
+    border-radius: 12px;
+}
+QLabel#sectionTitle {
+    color: #5A4638;
+    font-size: 9.5pt;
+    font-weight: 700;
+}
+QTabBar::tab {
+    background-color: #EDF6FC;
+    color: #5A4638;
+    border: 1px solid #C6E0F0;
+    border-bottom: none;
+    border-top-left-radius: 9px;
+    border-top-right-radius: 9px;
+    padding: 6px 14px;
+    margin-right: 4px;
+    font-size: 9pt;
+    font-weight: 600;
+}
+QTabBar::tab:selected {
+    background-color: #5FA8D3;
+    color: #FFFDF9;
+    border-color: #5FA8D3;
+}
+QTabBar::tab:hover:!selected {
+    background-color: #DCEEF9;
+}
+QPushButton#primaryButton {
+    background-color: #5FA8D3;
+    color: #FFFDF9;
+    border: none;
+    border-radius: 8px;
+    padding: 6px 12px;
+    font-size: 9pt;
+    font-weight: 700;
+}
+QPushButton#primaryButton:hover {
+    background-color: #4D98C4;
+}
+QPushButton#primaryButton:pressed {
+    background-color: #3E84AE;
+}
+QPushButton#actionButton, QPushButton#muteButton, QPushButton#presetButton {
+    background-color: #EDF6FC;
+    color: #3B5F7A;
+    border: 1px solid #C1DFEF;
+    border-radius: 8px;
+    padding: 5px 10px;
+    font-size: 9pt;
+    font-weight: 600;
+}
+QPushButton#actionButton:hover, QPushButton#muteButton:hover, QPushButton#presetButton:hover {
+    background-color: #DCEEF9;
+    border-color: #7CBCE3;
+}
+QPushButton#presetButton {
+    padding: 3px 8px;
+    font-size: 8.5pt;
+}
+QPushButton#dangerButton {
+    background-color: #FFF1EE;
+    color: #9E3F31;
+    border: 1px solid #E8BBB2;
+    border-radius: 7px;
+    padding: 3px 9px;
+    font-size: 8.5pt;
+    font-weight: 600;
+}
+QPushButton#dangerButton:hover {
+    background-color: #FDE0DA;
+}
+QPushButton#dangerButton:disabled {
+    background-color: #F5F5F5;
+    color: #B0AAA5;
+    border-color: #E2DFDC;
+}
+QPushButton#closeButton {
+    background: transparent;
+    color: #8C735B;
+    border: none;
+    font-size: 11pt;
+    font-weight: 700;
+    padding: 0px 4px;
+}
+QPushButton#closeButton:hover {
+    color: #3D2E25;
+}
+QFrame#todoReminderBar {
+    background-color: #FFF8EB;
+    border: 1px solid #E9CA92;
+    border-radius: 8px;
+}
+QPushButton#todoBellButton {
+    background-color: #EDF6FC;
+    color: #3B5F7A;
+    border: 1.5px solid #C1DFEF;
+    border-radius: 8px;
+    padding: 4px 8px;
+    font-size: 9pt;
+    font-weight: 700;
+}
+QPushButton#todoBellButton:checked {
+    background-color: #FFF0CC;
+    color: #8A5200;
+    border-color: #E0A84B;
+}
+"""
 
 
 def build_input_controls_qss() -> str:
@@ -98,4 +273,11 @@ QComboBox::down-arrow, QDateTimeEdit::down-arrow {{
 """
 
 
-__all__ = ["build_input_controls_qss"]
+__all__ = [
+    "QUICK_ACTION_PROMPTS",
+    "build_input_controls_qss",
+    "build_marshmallow_base_qss",
+    "select_target_screen",
+    "squared_distance_to_rect",
+    "translate_text",
+]

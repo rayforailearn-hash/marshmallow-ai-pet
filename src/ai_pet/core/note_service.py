@@ -26,7 +26,7 @@ MAX_PREVIEW_LINES = 300
 
 
 def _is_link(path: Path) -> bool:
-    """Return True if `path` is a symlink or Windows directory junction."""
+    """Return True if `path` is a symlink or Windows directory junction (fail-closed)."""
     try:
         if path.is_symlink():
             return True
@@ -34,7 +34,7 @@ def _is_link(path: Path) -> bool:
         if callable(is_junction) and is_junction():
             return True
     except OSError:
-        return False
+        return True
     return False
 
 
@@ -198,6 +198,29 @@ def _read_note_preview_sync(
     return text, truncated
 
 
+def read_note_tail_chars_sync(target: Path, max_chars: int) -> tuple[str, bool]:
+    """Read up to the last `max_chars` characters of a UTF-8 file safely."""
+    file_size = target.stat().st_size
+    max_bytes = max_chars * 4 + 16
+
+    if file_size <= max_bytes:
+        text = target.read_text(encoding="utf-8", errors="replace")
+        if len(text) > max_chars:
+            return text[-max_chars:], True
+        return text, False
+
+    with target.open("rb") as fh:
+        fh.seek(max(0, file_size - max_bytes))
+        raw = fh.read()
+
+    # Skip any leading UTF-8 continuation bytes after mid-character seek.
+    offset = 0
+    while offset < len(raw) and (raw[offset] & 0xC0) == 0x80:
+        offset += 1
+    decoded = raw[offset:].decode("utf-8", errors="replace")
+    return decoded[-max_chars:], True
+
+
 class NoteService:
     """Headless async EventBus service for listing and previewing local Markdown notes."""
 
@@ -314,5 +337,6 @@ __all__ = [
     "MAX_PREVIEW_LINES",
     "NoteService",
     "list_safe_note_files",
+    "read_note_tail_chars_sync",
     "resolve_note_path",
 ]

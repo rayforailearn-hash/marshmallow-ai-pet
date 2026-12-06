@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-06
+
+### Fixed
+- **Fail-Closed Note Symlink Check**: `core/note_service.py:_is_link` now treats `OSError` as a link (fail-closed) instead of silently allowing access; `tools/note_tool.py` reuses the single hardened path resolver.
+- **AI Todo Completion Advances Daily Quests**: `ManageTodosTool(action="complete")` now calls `NurturingEngine.record_todo_completed` only on a genuine `pending → done` transition, so AI-completed todos count toward the `focus` quest without double-firing.
+- **Bilingual Offline Fallback**: Offline / timeout / usage-limit replies and the offline system-stats report now follow `pet.language` (`en` / `zh_TW`).
+
+### Changed
+- **Shared UI Building Blocks**: Added `ui/todo_reminder_widget.py` (`TodoReminderWidget`) shared by `TodoBubble` and `StatusPanel`, and split StatusPanel tabs into `ui/panels/` (`NotesTabWidget`, `MemoriesTabWidget`, `WardrobeQuestsTabWidget`). `status_panel.py` shrank from 2,604 to ~1,520 lines with all public properties and methods preserved.
+- **Deduplicated Helpers**: Centralized `normalize_language` / `extract_language_payload` (`core/event_bus.py`), `translate_text`, `select_target_screen`, quick-action prompts, and base QSS (`ui/style_helpers.py`); reused `is_time_in_quiet_hours` in prompts, `elapsed_seconds` / `to_todo_view` across core and tools, and a provider lookup table in `model_factory.py`.
+- **Performance**: `get_today_event_counts` now uses an SQL lower bound, and streak days are computed once per interaction (activity-log queries reduced 3× → 1×).
+- **Orchestrator**: Unified text, multimodal, and file-drop flows into a single `_execute_agent_turn` helper.
+
+### Removed
+- Dead code: `MemoryManager.clear_history`, `ToolRegistry.unregister`, `_DUE_REMINDER_KINDS`, unused UI prompt/label constants.
+
 ## [0.4.1] - 2026-12-06
 
 ### Fixed

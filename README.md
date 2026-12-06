@@ -15,7 +15,7 @@ A Windows desktop AI companion that blends a **practical local desktop assistant
 
 Meet **Marshmallow (棉花糖)**—a fluffy white storybook-style Pomeranian wearing a pastel sky-blue bow. She peacefully roams, naps, and keeps you company on your desktop; whenever you need a hand, she translates or summarizes your clipboard, records and previews Markdown quick notes, manages todos and Pomodoro focus sessions, checks system resources, launches whitelisted apps or URLs, and levels up with unique personality traits as you work together.
 
-> **Current Version**: `v0.4.1` (see [CHANGELOG.md](CHANGELOG.md); 123 automated tests, `ruff` + `mypy` + `pytest-cov` CI gates)
+> **Current Version**: `v0.4.2` (see [CHANGELOG.md](CHANGELOG.md); 126 automated tests, `ruff` + `mypy` + `pytest-cov` CI gates)
 
 ---
 

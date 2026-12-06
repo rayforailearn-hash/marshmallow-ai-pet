@@ -6,7 +6,7 @@ from collections.abc import Callable
 from typing import Any
 
 from PySide6.QtCore import QPoint, QRect, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QGuiApplication, QKeyEvent, QPainter, QPaintEvent, QScreen
+from PySide6.QtGui import QColor, QKeyEvent, QPainter, QPaintEvent, QScreen
 from PySide6.QtWidgets import (
     QApplication,
     QFrame,
@@ -25,12 +25,14 @@ from ai_pet.core.event_bus import (
     AlertPayload,
     EventBus,
     EventName,
-    LanguageChangedPayload,
     ShowReplyPayload,
     SnoozeTodoPayload,
     TodoActionPayload,
     UserMessagePayload,
+    extract_language_payload,
+    normalize_language,
 )
+from ai_pet.ui.style_helpers import QUICK_ACTION_PROMPTS, select_target_screen, translate_text
 
 _EMOTION_LABELS_BY_LANG: dict[str, dict[str, str]] = {
     "zh_TW": {
@@ -58,7 +60,6 @@ _EMOTION_LABELS_BY_LANG: dict[str, dict[str, str]] = {
         "alert": "Alert",
     },
 }
-_EMOTION_LABELS: dict[str, str] = _EMOTION_LABELS_BY_LANG["zh_TW"]
 
 _BUBBLE_I18N: dict[str, dict[str, str]] = {
     "zh_TW": {
@@ -81,9 +82,7 @@ _BUBBLE_I18N: dict[str, dict[str, str]] = {
         "screenshot_tooltip": "框選螢幕區域問{name}（報錯／翻譯／圖表）",
         "thinking_default": "{name}思考中...",
         "welcome_greeting": "嗨嗨！我是{name}，有什麼我可以幫忙的嗎？",
-        "prompt_translate": "請幫我翻譯目前剪貼簿裡的文字，並把結果寫回剪貼簿",
-        "prompt_summarize": "請幫我摘要目前剪貼簿裡的重點內容",
-        "prompt_system_stats": "幫我查看目前電腦的系統資源狀態",
+        **QUICK_ACTION_PROMPTS["zh_TW"],
     },
     "en": {
         "window_title": "{name} — Chat Bubble",
@@ -105,19 +104,9 @@ _BUBBLE_I18N: dict[str, dict[str, str]] = {
         "screenshot_tooltip": "Select a screen region to ask {name} (errors, text, charts)",
         "thinking_default": "{name} is thinking...",
         "welcome_greeting": "Hi! I'm {name}, how can I help you today?",
-        "prompt_translate": "Please translate the text currently in my clipboard and write the result back to the clipboard.",
-        "prompt_summarize": "Please summarize the key points of the text currently in my clipboard.",
-        "prompt_system_stats": "Please check my computer's current system resource status.",
+        **QUICK_ACTION_PROMPTS["en"],
     },
 }
-
-_TRANSLATE_CLIPBOARD_PROMPT = _BUBBLE_I18N["zh_TW"]["prompt_translate"]
-_SUMMARIZE_CLIPBOARD_PROMPT = _BUBBLE_I18N["zh_TW"]["prompt_summarize"]
-_SYSTEM_STATS_PROMPT = _BUBBLE_I18N["zh_TW"]["prompt_system_stats"]
-
-
-def _normalize_language(lang: str | None) -> str:
-    return "en" if str(lang or "").strip().lower().startswith("en") else "zh_TW"
 
 _BUBBLE_STYLESHEET = """
 QFrame#bubbleCard {
@@ -257,12 +246,8 @@ QPushButton#closeButton:hover {
 """
 
 
-def _squared_distance_to_rect(point: QPoint, rect: QRect) -> int:
-    cx = max(rect.left(), min(point.x(), rect.right()))
-    cy = max(rect.top(), min(point.y(), rect.bottom()))
-    dx = point.x() - cx
-    dy = point.y() - cy
-    return dx * dx + dy * dy
+def _t_bubble(language: str, key: str, **kwargs: Any) -> str:
+    return translate_text(_BUBBLE_I18N, language, key, **kwargs)
 
 
 class ChatBubble(QWidget):
@@ -335,7 +320,7 @@ class ChatBubble(QWidget):
         self._name_label.setObjectName("petNameLabel")
         header_row.addWidget(self._name_label)
 
-        self._emotion_label = QLabel(_EMOTION_LABELS["neutral"], self._card)
+        self._emotion_label = QLabel(_EMOTION_LABELS_BY_LANG["zh_TW"]["neutral"], self._card)
         self._emotion_label.setObjectName("emotionBadge")
         header_row.addWidget(self._emotion_label)
 
@@ -474,7 +459,7 @@ class ChatBubble(QWidget):
         self._copy_feedback_timer.setSingleShot(True)
         self._copy_feedback_timer.timeout.connect(self._reset_copy_button_label)
 
-        self._language: str = _normalize_language(getattr(config.pet, "language", "zh_TW"))
+        self._language: str = normalize_language(getattr(config.pet, "language", "zh_TW"))
         self._current_emotion_key: str = "neutral"
 
         # Subscribe to EventBus events
@@ -558,13 +543,11 @@ class ChatBubble(QWidget):
         return self._language
 
     def _t(self, key: str, **kwargs: Any) -> str:
-        strings = _BUBBLE_I18N.get(self._language, _BUBBLE_I18N["zh_TW"])
-        template = strings.get(key, _BUBBLE_I18N["zh_TW"].get(key, key))
-        return template.format(**kwargs) if kwargs else template
+        return _t_bubble(self._language, key, **kwargs)
 
     def set_language(self, language: str) -> str:
         """Switch chat bubble labels, placeholders, and emotion tags to `zh_TW` or `en`."""
-        self._language = _normalize_language(language)
+        self._language = normalize_language(language)
         if not self._cleaned_up:
             self._apply_language()
         return self._language
@@ -775,24 +758,12 @@ class ChatBubble(QWidget):
         self._set_alert_mode(False)
 
     def _select_target_screen(self, point: QPoint) -> QScreen | None:
-        screens = QGuiApplication.screens()
-        if not screens:
-            return QGuiApplication.primaryScreen()
-        for screen in screens:
-            if screen.availableGeometry().contains(point):
-                return screen
-        for screen in screens:
-            if screen.geometry().contains(point):
-                return screen
-        return min(
-            screens,
-            key=lambda scr: _squared_distance_to_rect(point, scr.availableGeometry()),
-        )
+        return select_target_screen(point)
 
     def _set_emotion(self, emotion: str) -> None:
         key = (emotion or "neutral").strip().lower()
         self._current_emotion_key = key
-        labels = _EMOTION_LABELS_BY_LANG.get(self._language, _EMOTION_LABELS)
+        labels = _EMOTION_LABELS_BY_LANG.get(self._language, _EMOTION_LABELS_BY_LANG["zh_TW"])
         self._emotion_label.setText(labels.get(key, key))
 
     def _set_alert_mode(self, enabled: bool) -> None:
@@ -1005,15 +976,9 @@ class ChatBubble(QWidget):
     def _on_language_changed(self, payload: Any) -> None:
         if self._cleaned_up:
             return
-        if isinstance(payload, LanguageChangedPayload):
-            raw = payload.language
-        elif isinstance(payload, str):
-            raw = payload
-        elif hasattr(payload, "language"):
-            raw = str(getattr(payload, "language", "zh_TW"))
-        else:
-            return
-        self.set_language(raw)
+        lang = extract_language_payload(payload)
+        if lang is not None:
+            self.set_language(lang)
 
     # ------------------------------------------------------------------
     # Qt event overrides

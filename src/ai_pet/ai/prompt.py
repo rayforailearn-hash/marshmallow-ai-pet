@@ -2,34 +2,22 @@
 
 from __future__ import annotations
 
-from datetime import datetime, time
+from datetime import datetime
 
 from ai_pet.ai.schemas import PetAgentDeps
+from ai_pet.core.fsm import is_time_in_quiet_hours
 
 _WEEKDAY_ZH = ("一", "二", "三", "四", "五", "六", "日")
-
-
-def _parse_hhmm(value: str) -> time | None:
-    parts = value.strip().split(":")
-    if len(parts) != 2:
-        return None
-    try:
-        return time(hour=int(parts[0]), minute=int(parts[1]))
-    except ValueError:
-        return None
 
 
 def _is_late_night(ref: datetime, quiet_hours: tuple[str, str]) -> bool:
     if ref.hour >= 23 or ref.hour < 5:
         return True
     if len(quiet_hours) == 2:
-        start = _parse_hhmm(quiet_hours[0])
-        end = _parse_hhmm(quiet_hours[1])
-        if start is not None and end is not None and start != end:
-            current = ref.time()
-            if start < end:
-                return start <= current < end
-            return current >= start or current < end
+        try:
+            return is_time_in_quiet_hours(quiet_hours, now=ref)
+        except ValueError:
+            return False
     return False
 
 

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ai-pet"
-version = "0.4.1"
+version = "0.4.2"
 description = "Desktop AI Pomeranian Pet '棉花糖' — Windows desktop assistant and nurturing companion"
 readme = "README.md"
 license = { file = "LICENSE" }

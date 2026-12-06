@@ -110,10 +110,6 @@ class MemoryManager:
 
         return messages
 
-    def clear_history(self) -> None:
-        """Clear stored short-term conversation history."""
-        self._conv_repo.clear()
-
     def save_memory(
         self,
         content: str,

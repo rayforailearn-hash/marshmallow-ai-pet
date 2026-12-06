@@ -14,9 +14,10 @@ from ai_pet.core.event_bus import (
     DndChangedPayload,
     EventBus,
     EventName,
-    LanguageChangedPayload,
     MuteChangedPayload,
     TogglePayload,
+    extract_language_payload,
+    normalize_language,
 )
 
 _TRAY_I18N: dict[str, dict[str, str]] = {
@@ -41,10 +42,6 @@ _TRAY_I18N: dict[str, dict[str, str]] = {
         "quit": "Quit Safely",
     },
 }
-
-
-def _normalize_language(lang: str | None) -> str:
-    return "en" if str(lang or "").strip().lower().startswith("en") else "zh_TW"
 
 
 def _create_default_tray_icon() -> QIcon:
@@ -150,7 +147,7 @@ class MarshmallowTray(QObject):
             icon if (icon is not None and not icon.isNull()) else _create_default_tray_icon()
         )
         self._tray_icon = QSystemTrayIcon(resolved_icon, self)
-        self._language: str = _normalize_language(getattr(config.pet, "language", "zh_TW"))
+        self._language: str = normalize_language(getattr(config.pet, "language", "zh_TW"))
 
         self._menu = QMenu()
         self._actions_map: dict[str, QAction] = self._build_menu(self._menu)
@@ -170,7 +167,7 @@ class MarshmallowTray(QObject):
 
     def set_language(self, language: str) -> str:
         """Switch tray tooltip and all menu item labels to `zh_TW` or `en`."""
-        self._language = _normalize_language(language)
+        self._language = normalize_language(language)
         if not self._cleaned_up:
             self._apply_language()
         return self._language
@@ -306,15 +303,9 @@ class MarshmallowTray(QObject):
     def _on_language_changed(self, payload: Any) -> None:
         if self._cleaned_up:
             return
-        if isinstance(payload, LanguageChangedPayload):
-            raw = payload.language
-        elif isinstance(payload, str):
-            raw = payload
-        elif hasattr(payload, "language"):
-            raw = str(getattr(payload, "language", "zh_TW"))
-        else:
-            return
-        self.set_language(raw)
+        lang = extract_language_payload(payload)
+        if lang is not None:
+            self.set_language(lang)
 
     @property
     def tray_icon(self) -> QSystemTrayIcon:

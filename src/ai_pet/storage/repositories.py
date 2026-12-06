@@ -14,7 +14,6 @@ import sqlite3
 from ai_pet.storage.database import Database
 
 _VALID_TODO_KINDS = frozenset({"todo", "reminder", "pomodoro"})
-_DUE_REMINDER_KINDS = frozenset({"reminder", "pomodoro"})
 
 
 def _now() -> datetime:
@@ -375,6 +374,22 @@ class MemoryRepository:
             created_at=_from_iso(row["created_at"]),
         )
 
+    @staticmethod
+    def _has_active_content(
+        conn: sqlite3.Connection,
+        normalized: str,
+        *,
+        exclude_id: int | None = None,
+    ) -> bool:
+        if exclude_id is None:
+            rows = conn.execute("SELECT content FROM memories WHERE is_active = 1").fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT content FROM memories WHERE is_active = 1 AND id != ?",
+                (exclude_id,),
+            ).fetchall()
+        return any(str(row["content"]).strip().casefold() == normalized for row in rows)
+
     def add(
         self,
         content: str,
@@ -391,12 +406,8 @@ class MemoryRepository:
         created_at = _now()
 
         with self._db.transaction() as conn:
-            existing_rows = conn.execute(
-                "SELECT content FROM memories WHERE is_active = 1"
-            ).fetchall()
-            for row in existing_rows:
-                if str(row["content"]).strip().casefold() == normalized:
-                    return None
+            if self._has_active_content(conn, normalized):
+                return None
 
             cursor = conn.execute(
                 """
@@ -471,13 +482,8 @@ class MemoryRepository:
                 return None
 
             # Reject duplicates against other active memories
-            others = conn.execute(
-                "SELECT id, content FROM memories WHERE is_active = 1 AND id != ?",
-                (target_id,),
-            ).fetchall()
-            for row in others:
-                if str(row["content"]).strip().casefold() == normalized:
-                    return None
+            if self._has_active_content(conn, normalized, exclude_id=target_id):
+                return None
 
             new_category = (
                 category.strip()
@@ -566,14 +572,21 @@ class TodoRepository:
             created_at=created_at,
         )
 
-    def get(self, todo_id: int) -> TodoReminderRecord | None:
-        """Fetch a single todo/reminder record by ID."""
-        conn = self._db.connect()
+    @classmethod
+    def _fetch_by_id(
+        cls,
+        conn: sqlite3.Connection,
+        todo_id: int,
+    ) -> TodoReminderRecord | None:
         row = conn.execute(
             "SELECT * FROM todos_reminders WHERE id = ?",
             (int(todo_id),),
         ).fetchone()
-        return self._row_to_record(row) if row is not None else None
+        return cls._row_to_record(row) if row is not None else None
+
+    def get(self, todo_id: int) -> TodoReminderRecord | None:
+        """Fetch a single todo/reminder record by ID."""
+        return self._fetch_by_id(self._db.connect(), todo_id)
 
     def list_all(self, status: str | None = None) -> list[TodoReminderRecord]:
         """List todos/reminders optionally filtered by status."""
@@ -632,11 +645,7 @@ class TodoRepository:
             )
             if cursor.rowcount == 0:
                 return None
-            row = conn.execute(
-                "SELECT * FROM todos_reminders WHERE id = ?",
-                (int(todo_id),),
-            ).fetchone()
-            return self._row_to_record(row) if row is not None else None
+            return self._fetch_by_id(conn, todo_id)
 
     def reschedule(
         self,
@@ -673,11 +682,7 @@ class TodoRepository:
                 )
             if cursor.rowcount == 0:
                 return None
-            row = conn.execute(
-                "SELECT * FROM todos_reminders WHERE id = ?",
-                (int(todo_id),),
-            ).fetchone()
-            return self._row_to_record(row) if row is not None else None
+            return self._fetch_by_id(conn, todo_id)
 
     def delete(self, todo_id: int) -> bool:
         """Delete a todo/reminder by ID. Returns True if a row was removed."""
@@ -821,14 +826,18 @@ class ActivityLogRepository:
     def get_today_event_counts(self, today: date | None = None) -> dict[str, int]:
         """Count non-passive activity events recorded on `today` grouped by `event_type`."""
         ref_today = today if today is not None else _now().date()
+        # Use ISO lower-bound window (minus 1 day margin for TZ-aware ISO offsets) to avoid full-table scans
+        lower_bound_iso = (ref_today - timedelta(days=1)).isoformat()
         conn = self._db.connect()
         rows = conn.execute(
             """
             SELECT event_type, created_at
             FROM activity_logs
-            WHERE event_type NOT IN ('offline_decay', 'decay_tick')
+            WHERE created_at >= ?
+              AND event_type NOT IN ('offline_decay', 'decay_tick')
             ORDER BY id DESC
-            """
+            """,
+            (lower_bound_iso,),
         ).fetchall()
 
         counts: dict[str, int] = {}

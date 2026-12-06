@@ -22,13 +22,14 @@ from ai_pet.core.event_bus import (
     EventBus,
     EventName,
     FeedPetPayload,
-    LanguageChangedPayload,
     LevelUpPayload,
     PetPettedPayload,
     PomodoroPayload,
     ShowReplyPayload,
     StatsUpdatedPayload,
     ToggleAccessoryPayload,
+    extract_language_payload,
+    normalize_language,
 )
 from ai_pet.storage.repositories import (
     ActivityLogRepository,
@@ -214,7 +215,7 @@ def _clamp(value: int, low: int = 0, high: int = 100) -> int:
     return max(low, min(high, int(value)))
 
 
-def _elapsed_seconds(start: datetime, end: datetime) -> float:
+def elapsed_seconds(start: datetime, end: datetime) -> float:
     """Compute `(end - start).total_seconds()` safely even across naive/aware datetimes."""
     if (start.tzinfo is None) == (end.tzinfo is None):
         return (end - start).total_seconds()
@@ -223,6 +224,9 @@ def _elapsed_seconds(start: datetime, end: datetime) -> float:
     )
     norm_end = end.astimezone().replace(tzinfo=None) if end.tzinfo is not None else end
     return (norm_end - norm_start).total_seconds()
+
+
+_elapsed_seconds = elapsed_seconds
 
 
 def _compute_total_xp(level: int, current_xp: int) -> int:
@@ -273,7 +277,7 @@ class NurturingEngine:
 
     def set_language(self, language: str) -> str:
         """Switch built-in petting/feeding bubble replies between `'zh_TW'` and `'en'`."""
-        self._language = "en" if str(language or "").strip().lower().startswith("en") else "zh_TW"
+        self._language = normalize_language(language)
         return self._language
 
     def _load_saved_timestamp(self, key: str) -> datetime | None:
@@ -409,23 +413,19 @@ class NurturingEngine:
             mood_delta=mood_delta,
             energy_delta=energy_delta,
         )
-        await self.emit_daily_summary()
+        summary = await self.emit_daily_summary()
         await self.emit_daily_quests()
-        await self.emit_accessories()
+        await self.emit_accessories(streak_days=summary.streak_days)
 
-    def apply_offline_decay(self, now: datetime | None = None) -> PetProfile:
-        """Apply elapsed 30-minute decay ticks since `last_tick_at` with floor protection.
-
-        Every 30 minutes: energy `-2`, mood `-1`.
-        Floor protection: decay never pushes energy below 20 or mood below 30
-        (and never artificially raises values that are already below those floors).
-        """
-        ref_now = now if now is not None else _now()
-        elapsed_s = _elapsed_seconds(self._profile.last_tick_at, ref_now)
-        ticks = int(elapsed_s // _DECAY_TICK_SECONDS)
-        if ticks <= 0:
-            return self._profile
-
+    def _apply_decay_steps(
+        self,
+        ticks: int,
+        *,
+        next_last_tick_at: datetime,
+        event_type: str,
+        detail: str,
+    ) -> tuple[int, int]:
+        """Apply `ticks` natural decay steps with floor protection, persist, and log."""
         old_energy = self._profile.energy
         old_mood = self._profile.mood
 
@@ -442,57 +442,52 @@ class NurturingEngine:
             0,
             100,
         )
-        self._profile.last_tick_at = self._profile.last_tick_at + timedelta(
-            seconds=ticks * _DECAY_TICK_SECONDS
-        )
+        self._profile.last_tick_at = next_last_tick_at
         self._profile_repo.save(self._profile)
 
         energy_delta = self._profile.energy - old_energy
         mood_delta = self._profile.mood - old_mood
         if energy_delta != 0 or mood_delta != 0:
             self._activity_repo.add(
-                event_type="offline_decay",
-                detail=f"ticks={ticks}",
+                event_type=event_type,
+                detail=detail,
                 xp_delta=0,
                 mood_delta=mood_delta,
                 energy_delta=energy_delta,
             )
+        return energy_delta, mood_delta
 
+    def apply_offline_decay(self, now: datetime | None = None) -> PetProfile:
+        """Apply elapsed 30-minute decay ticks since `last_tick_at` with floor protection.
+
+        Every 30 minutes: energy `-2`, mood `-1`.
+        Floor protection: decay never pushes energy below 20 or mood below 30
+        (and never artificially raises values that are already below those floors).
+        """
+        ref_now = now if now is not None else _now()
+        elapsed_s = _elapsed_seconds(self._profile.last_tick_at, ref_now)
+        ticks = int(elapsed_s // _DECAY_TICK_SECONDS)
+        if ticks <= 0:
+            return self._profile
+
+        self._apply_decay_steps(
+            ticks,
+            next_last_tick_at=self._profile.last_tick_at
+            + timedelta(seconds=ticks * _DECAY_TICK_SECONDS),
+            event_type="offline_decay",
+            detail=f"ticks={ticks}",
+        )
         return self._profile
 
     async def apply_decay_tick(self, now: datetime | None = None) -> PetProfile:
         """Apply one 30-minute online natural decay tick with floor protection."""
         ref_now = now if now is not None else _now()
-        old_energy = self._profile.energy
-        old_mood = self._profile.mood
-
-        energy_floor = min(old_energy, _DECAY_ENERGY_FLOOR)
-        mood_floor = min(old_mood, _DECAY_MOOD_FLOOR)
-
-        self._profile.energy = _clamp(
-            max(energy_floor, old_energy - _DECAY_ENERGY_STEP),
-            0,
-            100,
+        energy_delta, mood_delta = self._apply_decay_steps(
+            1,
+            next_last_tick_at=ref_now,
+            event_type="decay_tick",
+            detail="periodic_30m",
         )
-        self._profile.mood = _clamp(
-            max(mood_floor, old_mood - _DECAY_MOOD_STEP),
-            0,
-            100,
-        )
-        self._profile.last_tick_at = ref_now
-        self._profile_repo.save(self._profile)
-
-        energy_delta = self._profile.energy - old_energy
-        mood_delta = self._profile.mood - old_mood
-        if energy_delta != 0 or mood_delta != 0:
-            self._activity_repo.add(
-                event_type="decay_tick",
-                detail="periodic_30m",
-                xp_delta=0,
-                mood_delta=mood_delta,
-                energy_delta=energy_delta,
-            )
-
         await self.emit_stats(
             leveled_up=False,
             xp_delta=0,
@@ -779,9 +774,18 @@ class NurturingEngine:
         """Return currently equipped valid accessory IDs from `pet_profile`."""
         return tuple(parse_accessories_json(self._profile.active_accessories_json))
 
-    def compute_accessories(self, today: date | None = None) -> AccessoriesUpdatedPayload:
+    def compute_accessories(
+        self,
+        today: date | None = None,
+        *,
+        streak_days: int | None = None,
+    ) -> AccessoriesUpdatedPayload:
         """Build full wardrobe snapshot with live unlock & equip status."""
-        summary = self._activity_repo.get_daily_summary(today=today)
+        resolved_streak = (
+            streak_days
+            if streak_days is not None
+            else self._activity_repo.get_daily_summary(today=today).streak_days
+        )
         equipped_list = parse_accessories_json(self._profile.active_accessories_json)
         equipped_set = set(equipped_list)
 
@@ -791,7 +795,7 @@ class NurturingEngine:
             unlocked = is_accessory_unlocked(
                 spec.id,
                 self._profile,
-                streak_days=summary.streak_days,
+                streak_days=resolved_streak,
             )
             equipped = spec.id in equipped_set
             if equipped:
@@ -813,9 +817,14 @@ class NurturingEngine:
             active_ids=tuple(valid_active),
         )
 
-    async def emit_accessories(self, today: date | None = None) -> AccessoriesUpdatedPayload:
+    async def emit_accessories(
+        self,
+        today: date | None = None,
+        *,
+        streak_days: int | None = None,
+    ) -> AccessoriesUpdatedPayload:
         """Publish the current wardrobe catalog and active accessories on EventBus."""
-        payload = self.compute_accessories(today=today)
+        payload = self.compute_accessories(today=today, streak_days=streak_days)
         await self._event_bus.publish(EventName.ACCESSORIES_UPDATED, payload)
         return payload
 
@@ -931,9 +940,9 @@ class NurturingEngine:
             mood_delta=0,
             energy_delta=0,
         )
-        await self.emit_daily_summary()
+        summary = await self.emit_daily_summary()
         await self.emit_daily_quests()
-        await self.emit_accessories()
+        await self.emit_accessories(streak_days=summary.streak_days)
 
     async def claim_daily_quest_reward(
         self,
@@ -1026,9 +1035,9 @@ class NurturingEngine:
 
         async def _on_open_status_panel(_payload: Any) -> None:
             await self.emit_stats()
-            await self.emit_daily_summary()
+            summary = await self.emit_daily_summary()
             await self.emit_daily_quests()
-            await self.emit_accessories()
+            await self.emit_accessories(streak_days=summary.streak_days)
 
         async def _on_toggle_accessory(payload: Any) -> None:
             if isinstance(payload, ToggleAccessoryPayload):
@@ -1045,12 +1054,9 @@ class NurturingEngine:
             await self.claim_daily_quest_reward()
 
         def _on_language_changed(payload: Any) -> None:
-            if isinstance(payload, LanguageChangedPayload):
-                self.set_language(payload.language)
-            elif isinstance(payload, str):
-                self.set_language(payload)
-            elif hasattr(payload, "language"):
-                self.set_language(str(getattr(payload, "language", "zh_TW")))
+            lang = extract_language_payload(payload)
+            if lang is not None:
+                self.set_language(lang)
 
         return [
             self._event_bus.subscribe(EventName.PET_PETTED, _on_pet_petted),
@@ -1070,6 +1076,7 @@ __all__ = [
     "AccessorySpec",
     "NurturingEngine",
     "compute_milestones",
+    "elapsed_seconds",
     "is_accessory_unlocked",
     "parse_accessories_json",
     "xp_for_next_level",

@@ -35,7 +35,6 @@ from ai_pet.core.event_bus import (
     EventName,
     FeedPetPayload,
     FileDroppedPayload,
-    LanguageChangedPayload,
     PetInteractionPayload,
     PetPettedPayload,
     PositionPayload,
@@ -44,11 +43,14 @@ from ai_pet.core.event_bus import (
     StateChangedPayload,
     TogglePayload,
     UserMessagePayload,
+    extract_language_payload,
+    normalize_language,
 )
 from ai_pet.ui.accessory_overlay import draw_accessories
 from ai_pet.ui.particle_overlay import ParticleOverlay
 from ai_pet.ui.radial_menu import RadialMenu
 from ai_pet.ui.sprite_renderer import SpriteRenderer
+from ai_pet.ui.style_helpers import QUICK_ACTION_PROMPTS, select_target_screen
 
 _CONTEXT_MENU_I18N: dict[str, dict[str, str]] = {
     "zh_TW": {
@@ -66,9 +68,7 @@ _CONTEXT_MENU_I18N: dict[str, dict[str, str]] = {
         "toggle_dnd": "切換勿擾模式",
         "reset_position": "復位至螢幕中央",
         "quit": "安全退出",
-        "prompt_translate": "請幫我翻譯目前剪貼簿裡的文字，並把結果寫回剪貼簿",
-        "prompt_summarize": "請幫我摘要目前剪貼簿裡的重點內容",
-        "prompt_system_stats": "幫我查看目前電腦的系統資源狀態",
+        **QUICK_ACTION_PROMPTS["zh_TW"],
     },
     "en": {
         "open_chat_input": "Open Chat Bubble",
@@ -77,7 +77,6 @@ _CONTEXT_MENU_I18N: dict[str, dict[str, str]] = {
         "summarize_clipboard": "Summarize Clipboard",
         "system_stats": "Check System Status",
         "start_pomodoro": "{mins}m Pomodoro",
-        "pomodoro_title": "Focus Pomodoro",
         "feed_pet": "Feed Cookie",
         "nap_requested": "Take a Nap",
         "wake_requested": "Wake Up",
@@ -85,15 +84,9 @@ _CONTEXT_MENU_I18N: dict[str, dict[str, str]] = {
         "toggle_dnd": "Toggle Do Not Disturb",
         "reset_position": "Reset to Screen Center",
         "quit": "Quit Safely",
-        "prompt_translate": "Please translate the text currently in my clipboard and write the result back to the clipboard.",
-        "prompt_summarize": "Please summarize the key points of the text currently in my clipboard.",
-        "prompt_system_stats": "Please check my computer's current system resource status.",
+        **QUICK_ACTION_PROMPTS["en"],
     },
 }
-
-
-def _normalize_language(lang: str | None) -> str:
-    return "en" if str(lang or "").strip().lower().startswith("en") else "zh_TW"
 
 
 _MICRO_ANIM_DURATIONS_S: dict[str, float] = {
@@ -104,14 +97,6 @@ _MICRO_ANIM_DURATIONS_S: dict[str, float] = {
     "sweat": 0.55,
     "eat": 1.10,
 }
-
-
-def _squared_distance_to_rect(point: QPoint, rect: QRect) -> int:
-    cx = max(rect.left(), min(point.x(), rect.right()))
-    cy = max(rect.top(), min(point.y(), rect.bottom()))
-    dx = point.x() - cx
-    dy = point.y() - cy
-    return dx * dx + dy * dy
 
 
 def _compute_micro_transform(action: str, progress: float, width: int, height: int) -> QTransform:
@@ -260,7 +245,7 @@ class PetWindow(QWidget):
 
         # Active context menu reference & language
         self._context_menu: QMenu | None = None
-        self._language: str = _normalize_language(getattr(config.pet, "language", "zh_TW"))
+        self._language: str = normalize_language(getattr(config.pet, "language", "zh_TW"))
 
         # Non-blocking sprite frame QTimer
         self._anim_timer = QTimer(self)
@@ -458,22 +443,8 @@ class PetWindow(QWidget):
         self.step_micro_animation(dt)
 
     def _select_target_screen(self, pos: QPoint) -> QScreen | None:
-        screens = QGuiApplication.screens()
-        if not screens:
-            return QGuiApplication.primaryScreen()
-
         pet_center = pos + QPoint(self.width() // 2, self.height() // 2)
-        for screen in screens:
-            if screen.availableGeometry().contains(pet_center):
-                return screen
-        for screen in screens:
-            if screen.geometry().contains(pet_center):
-                return screen
-
-        return min(
-            screens,
-            key=lambda scr: _squared_distance_to_rect(pet_center, scr.availableGeometry()),
-        )
+        return select_target_screen(pet_center)
 
     @property
     def language(self) -> str:
@@ -481,7 +452,7 @@ class PetWindow(QWidget):
 
     def set_language(self, language: str) -> str:
         """Switch right-click context menu & radial bubble menu labels to `zh_TW` or `en`."""
-        self._language = _normalize_language(language)
+        self._language = normalize_language(language)
         self._radial_menu.set_language(self._language)
         return self._language
 
@@ -753,15 +724,9 @@ class PetWindow(QWidget):
     def _on_language_changed(self, payload: Any) -> None:
         if self._cleaned_up:
             return
-        if isinstance(payload, LanguageChangedPayload):
-            raw = payload.language
-        elif isinstance(payload, str):
-            raw = payload
-        elif hasattr(payload, "language"):
-            raw = str(getattr(payload, "language", "zh_TW"))
-        else:
-            return
-        self.set_language(raw)
+        lang = extract_language_payload(payload)
+        if lang is not None:
+            self.set_language(lang)
 
     def refresh_sprites(self) -> None:
         """Resize/re-mask/repaint after `SpriteRenderer.reload_sprites()` switches skins."""

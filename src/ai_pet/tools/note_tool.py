@@ -6,10 +6,14 @@ import asyncio
 from collections.abc import Callable
 from datetime import datetime
 import logging
-import os
 from pathlib import Path
 from typing import Any
 
+from ai_pet.core.note_service import (
+    list_safe_note_files,
+    read_note_tail_chars_sync,
+    resolve_note_path,
+)
 from ai_pet.tools.base import BaseTool, ToolRiskLevel
 
 logger = logging.getLogger(__name__)
@@ -18,158 +22,10 @@ _DEFAULT_READ_CHARS = 3000
 _MAX_READ_CHARS = 8000
 
 
-def _is_link(path: Path) -> bool:
-    """Return True if *path* is a symlink or Windows NTFS junction point."""
-    try:
-        if path.is_symlink():
-            return True
-        is_junction = getattr(path, "is_junction", None)
-        if callable(is_junction) and is_junction():
-            return True
-    except OSError:
-        return True
-    return False
-
-
-def _has_symlink_component(base_dir: Path, rel_path: Path) -> bool:
-    """Check *rel_path* and every parent component under *base_dir* for symlinks."""
-    current = base_dir
-    for part in rel_path.parts:
-        current = current / part
-        if _is_link(current):
-            return True
-    return False
-
-
-def resolve_note_path(
-    allowed_dir: Path,
-    default_file: Path,
-    filename: str | None = None,
-) -> tuple[Path | None, str | None]:
-    """Resolve and verify a note path strictly inside *allowed_dir* with symlink protection.
-
-    Blocks:
-    - NUL characters (`\\x00`)
-    - Absolute paths, drive letters, and root-anchored paths
-    - Path traversal outside `allowed_dir`
-    - Symlinks / junctions on the target path or any parent directory under `allowed_dir`
-    - Directory targets
-    """
-    raw_allowed = Path(allowed_dir)
-    base_dir = raw_allowed.resolve()
-
-    if filename is None or not str(filename).strip():
-        raw_default = Path(default_file)
-        if _is_link(raw_default):
-            return None, "安全攔截：禁止存取符號連結（Symlink）路徑。"
-
-        rel_default: Path | None = None
-        for root_ref in (raw_allowed, base_dir, raw_allowed.absolute()):
-            try:
-                rel_default = raw_default.relative_to(root_ref)
-                break
-            except ValueError:
-                try:
-                    rel_default = raw_default.absolute().relative_to(root_ref)
-                    break
-                except ValueError:
-                    continue
-
-        if rel_default is not None and _has_symlink_component(base_dir, rel_default):
-            return None, "安全攔截：禁止存取符號連結（Symlink）路徑。"
-
-        candidate = raw_default.resolve()
-    else:
-        raw_name = str(filename).strip()
-        if "\x00" in raw_name:
-            return None, "安全攔截：檔名包含非法空字元。"
-
-        rel = Path(raw_name)
-        if rel.is_absolute() or rel.drive or rel.root:
-            return None, "安全攔截：禁止使用絕對路徑，僅允許筆記資料夾內的相對檔名。"
-
-        if _has_symlink_component(base_dir, rel):
-            return None, "安全攔截：禁止存取符號連結（Symlink）路徑。"
-
-        norm_path = Path(os.path.normpath(str(base_dir / rel)))
-        if not norm_path.is_relative_to(base_dir) or norm_path == base_dir:
-            return (
-                None,
-                "安全攔截：目標路徑超出允許的筆記資料目錄範圍（已阻擋路徑穿越）。",
-            )
-
-        norm_rel = norm_path.relative_to(base_dir)
-        if _has_symlink_component(base_dir, norm_rel):
-            return None, "安全攔截：禁止存取符號連結（Symlink）路徑。"
-
-        candidate = norm_path.resolve()
-
-    if not candidate.is_relative_to(base_dir) or candidate == base_dir:
-        return (
-            None,
-            "安全攔截：目標路徑超出允許的筆記資料目錄範圍（已阻擋路徑穿越）。",
-        )
-
-    if candidate.exists() and candidate.is_dir():
-        return None, "目標路徑為資料夾而非檔案，無法存取筆記。"
-
-    return candidate, None
-
-
 def _append_text_sync(target: Path, entry: str) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     with target.open("a", encoding="utf-8", newline="\n") as fh:
         fh.write(entry)
-
-
-def _list_markdown_files_sync(allowed_dir: Path) -> list[str]:
-    if not allowed_dir.exists() or not allowed_dir.is_dir():
-        return []
-
-    found: list[str] = []
-
-    def _walk(directory: Path) -> None:
-        try:
-            entries = sorted(directory.iterdir(), key=lambda p: p.name.lower())
-        except OSError:
-            return
-        for entry in entries:
-            if _is_link(entry):
-                continue
-            if entry.is_dir():
-                _walk(entry)
-            elif entry.is_file() and entry.suffix.lower() == ".md":
-                try:
-                    resolved = entry.resolve()
-                except OSError:
-                    continue
-                if resolved.is_relative_to(allowed_dir):
-                    found.append(entry.relative_to(allowed_dir).as_posix())
-
-    _walk(allowed_dir)
-    return sorted(found)
-
-
-def _read_tail_sync(target: Path, max_chars: int) -> tuple[str, bool]:
-    file_size = target.stat().st_size
-    max_bytes = max_chars * 4 + 16
-
-    if file_size <= max_bytes:
-        text = target.read_text(encoding="utf-8", errors="replace")
-        if len(text) > max_chars:
-            return text[-max_chars:], True
-        return text, False
-
-    with target.open("rb") as fh:
-        fh.seek(max(0, file_size - max_bytes))
-        raw = fh.read()
-
-    # Skip any leading UTF-8 continuation bytes after mid-character seek.
-    offset = 0
-    while offset < len(raw) and (raw[offset] & 0xC0) == 0x80:
-        offset += 1
-    decoded = raw[offset:].decode("utf-8", errors="replace")
-    return decoded[-max_chars:], True
 
 
 class AppendNoteTool(BaseTool):
@@ -333,7 +189,7 @@ class ReadNoteTool(BaseTool):
 
         if normalized_action == "list":
             try:
-                files = await asyncio.to_thread(_list_markdown_files_sync, self._allowed_dir)
+                files = list(await asyncio.to_thread(list_safe_note_files, self._allowed_dir))
             except Exception as exc:
                 logger.exception("Failed to list note files in %s", self._allowed_dir)
                 return {
@@ -377,7 +233,9 @@ class ReadNoteTool(BaseTool):
                 }
 
             try:
-                content, truncated = await asyncio.to_thread(_read_tail_sync, target, limit)
+                content, truncated = await asyncio.to_thread(
+                    read_note_tail_chars_sync, target, limit
+                )
             except Exception as exc:
                 logger.exception("Failed to read note %s", target)
                 return {

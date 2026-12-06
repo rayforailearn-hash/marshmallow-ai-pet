@@ -34,6 +34,13 @@ logger = logging.getLogger(__name__)
 
 _DEFAULT_OLLAMA_BASE_URL = "http://localhost:11434/v1"
 
+_CLOUD_PROVIDERS: dict[str, tuple[type, type]] = {
+    "gemini": (GoogleProvider, GoogleModel),
+    "deepseek": (DeepSeekProvider, OpenAIChatModel),
+    "openai": (OpenAIProvider, OpenAIChatModel),
+    "alibaba": (AlibabaProvider, OpenAIChatModel),
+}
+
 
 def create_model(llm: LLMSettings) -> Model | str | None:
     """Create a configured PydanticAI `Model` from `LLMSettings`.
@@ -51,49 +58,19 @@ def create_model(llm: LLMSettings) -> Model | str | None:
     settings = ModelSettings(temperature=llm.temperature)
 
     try:
-        if provider_name == "gemini":
+        cloud_spec = _CLOUD_PROVIDERS.get(provider_name)
+        if cloud_spec is not None:
+            provider_cls, model_cls = cloud_spec
             api_key = llm.get_api_key()
             if not api_key:
                 logger.info(
-                    "Missing API key in env '%s' for provider 'gemini'; using offline mode.",
+                    "Missing API key in env '%s' for provider '%s'; using offline mode.",
                     llm.api_key_env,
+                    provider_name,
                 )
                 return None
-            provider = GoogleProvider(api_key=api_key, base_url=llm.base_url)
-            return GoogleModel(model_name, provider=provider, settings=settings)
-
-        if provider_name == "deepseek":
-            api_key = llm.get_api_key()
-            if not api_key:
-                logger.info(
-                    "Missing API key in env '%s' for provider 'deepseek'; using offline mode.",
-                    llm.api_key_env,
-                )
-                return None
-            provider = DeepSeekProvider(api_key=api_key, base_url=llm.base_url)
-            return OpenAIChatModel(model_name, provider=provider, settings=settings)
-
-        if provider_name == "openai":
-            api_key = llm.get_api_key()
-            if not api_key:
-                logger.info(
-                    "Missing API key in env '%s' for provider 'openai'; using offline mode.",
-                    llm.api_key_env,
-                )
-                return None
-            provider = OpenAIProvider(api_key=api_key, base_url=llm.base_url)
-            return OpenAIChatModel(model_name, provider=provider, settings=settings)
-
-        if provider_name == "alibaba":
-            api_key = llm.get_api_key()
-            if not api_key:
-                logger.info(
-                    "Missing API key in env '%s' for provider 'alibaba'; using offline mode.",
-                    llm.api_key_env,
-                )
-                return None
-            provider = AlibabaProvider(api_key=api_key, base_url=llm.base_url)
-            return OpenAIChatModel(model_name, provider=provider, settings=settings)
+            provider = provider_cls(api_key=api_key, base_url=llm.base_url)
+            return model_cls(model_name, provider=provider, settings=settings)
 
         if provider_name == "ollama":
             base_url = llm.base_url or os.getenv("OLLAMA_BASE_URL") or _DEFAULT_OLLAMA_BASE_URL

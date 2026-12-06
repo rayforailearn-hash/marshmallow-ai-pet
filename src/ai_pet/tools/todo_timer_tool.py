@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
-import inspect
 import logging
 from typing import Any
 
@@ -12,18 +11,12 @@ from ai_pet.core.event_bus import (
     EventBus,
     EventName,
     PomodoroPayload,
-    TodoItemView,
     TodosUpdatedPayload,
 )
+from ai_pet.core.scheduler import to_todo_view
 from ai_pet.tools.base import BaseTool, ToolRiskLevel
 
 logger = logging.getLogger(__name__)
-
-
-async def _maybe_await(value: Any) -> Any:
-    if inspect.isawaitable(value):
-        return await value
-    return value
 
 
 def _format_due_at(value: Any) -> str | None:
@@ -32,16 +25,6 @@ def _format_due_at(value: Any) -> str | None:
     if isinstance(value, datetime):
         return value.isoformat(timespec="seconds")
     return str(value)
-
-
-def _to_todo_view(record: Any) -> TodoItemView:
-    return TodoItemView(
-        id=int(record.id),
-        title=str(record.title),
-        kind=str(getattr(record, "kind", "todo")),
-        status=str(getattr(record, "status", "pending")),
-        due_at=_format_due_at(getattr(record, "due_at", None)),
-    )
 
 
 def _serialize_todo(record: Any) -> dict[str, Any]:
@@ -58,8 +41,8 @@ async def _publish_todos_updated(todo_repo: Any, event_bus: EventBus | None) -> 
     if event_bus is None:
         return
     try:
-        all_items = await _maybe_await(todo_repo.list_all(status=None))
-        views = tuple(_to_todo_view(item) for item in all_items)
+        all_items = todo_repo.list_all(status=None)
+        views = tuple(to_todo_view(item) for item in all_items)
         await event_bus.publish(EventName.TODOS_UPDATED, TodosUpdatedPayload(items=views))
     except Exception:
         logger.exception("Failed to publish TODOS_UPDATED event")
@@ -106,9 +89,12 @@ class ManageTodosTool(BaseTool):
         self,
         todo_repo: Any,
         event_bus: EventBus | None = None,
+        *,
+        on_todo_completed: Callable[[str], Awaitable[None]] | None = None,
     ) -> None:
         self._todo_repo = todo_repo
         self._event_bus = event_bus
+        self._on_todo_completed = on_todo_completed
 
     async def execute(
         self,
@@ -129,9 +115,7 @@ class ManageTodosTool(BaseTool):
                     "ok": False,
                     "error": "新增待辦事項時必須提供非空的 title。",
                 }
-            record = await _maybe_await(
-                self._todo_repo.create(title=cleaned_title, kind="todo", due_at=None)
-            )
+            record = self._todo_repo.create(title=cleaned_title, kind="todo", due_at=None)
             await _publish_todos_updated(self._todo_repo, self._event_bus)
             return {
                 "ok": True,
@@ -150,7 +134,7 @@ class ManageTodosTool(BaseTool):
                     "ok": False,
                     "error": f"不支援的待辦狀態篩選：{status}",
                 }
-            records = await _maybe_await(self._todo_repo.list_all(status=repo_status))
+            records = self._todo_repo.list_all(status=repo_status)
             items = [_serialize_todo(r) for r in records]
             return {
                 "ok": True,
@@ -173,13 +157,22 @@ class ManageTodosTool(BaseTool):
                     "ok": False,
                     "error": f"無效的 todo_id：{todo_id!r}",
                 }
-            record = await _maybe_await(self._todo_repo.mark_done(parsed_id))
+            get_fn = getattr(self._todo_repo, "get", None)
+            existing = get_fn(parsed_id) if callable(get_fn) else None
+            was_pending = (
+                True
+                if not callable(get_fn)
+                else (existing is not None and getattr(existing, "status", None) == "pending")
+            )
+            record = self._todo_repo.mark_done(parsed_id)
             if record is None:
                 return {
                     "ok": False,
                     "error": f"找不到 ID 為 {parsed_id} 的待辦事項。",
                 }
             await _publish_todos_updated(self._todo_repo, self._event_bus)
+            if was_pending and self._on_todo_completed is not None:
+                await self._on_todo_completed(str(record.title))
             return {
                 "ok": True,
                 "action": "complete",
@@ -199,7 +192,7 @@ class ManageTodosTool(BaseTool):
                     "ok": False,
                     "error": f"無效的 todo_id：{todo_id!r}",
                 }
-            deleted = await _maybe_await(self._todo_repo.delete(parsed_id))
+            deleted = self._todo_repo.delete(parsed_id)
             if not deleted:
                 return {
                     "ok": False,
@@ -298,12 +291,10 @@ class SetTimerTool(BaseTool):
         now = self._clock() if self._clock is not None else datetime.now()
         due_at = now + timedelta(minutes=duration)
 
-        record = await _maybe_await(
-            self._todo_repo.create(
-                title=cleaned_title,
-                kind=normalized_kind,
-                due_at=due_at,
-            )
+        record = self._todo_repo.create(
+            title=cleaned_title,
+            kind=normalized_kind,
+            due_at=due_at,
         )
 
         await _publish_todos_updated(self._todo_repo, self._event_bus)

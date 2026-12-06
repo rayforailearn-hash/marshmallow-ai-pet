@@ -18,7 +18,6 @@ from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, Qt, QTimer
 from PySide6.QtGui import (
     QColor,
     QFont,
-    QGuiApplication,
     QKeyEvent,
     QLinearGradient,
     QMouseEvent,
@@ -39,7 +38,9 @@ from ai_pet.core.event_bus import (
     SkinChangedPayload,
     TogglePayload,
     UserMessagePayload,
+    normalize_language,
 )
+from ai_pet.ui.style_helpers import QUICK_ACTION_PROMPTS, select_target_screen, translate_text
 
 SUBMENU_GROUPS: dict[str, tuple[str, ...]] = {
     "clipboard_group": ("translate_clipboard", "summarize_clipboard"),
@@ -84,11 +85,8 @@ RADIAL_ACTION_LABELS: dict[str, dict[str, str]] = {
         "desc_open_settings": "開啟偏好設定視窗",
         "desc_reset_position": "復位至螢幕中央",
         "desc_quit": "安全退出",
-        # Prompts
-        "pomodoro_title": "專注番茄鐘",
-        "prompt_translate": "請幫我翻譯目前剪貼簿裡的文字，並把結果寫回剪貼簿",
-        "prompt_summarize": "請幫我摘要目前剪貼簿裡的重點內容",
-        "prompt_system_stats": "幫我查看目前電腦的系統資源狀態",
+        # Prompts (shared via QUICK_ACTION_PROMPTS)
+        **QUICK_ACTION_PROMPTS["zh_TW"],
     },
     "en": {
         "open_chat_input": "Chat",
@@ -127,17 +125,10 @@ RADIAL_ACTION_LABELS: dict[str, dict[str, str]] = {
         "desc_open_settings": "Open Preferences",
         "desc_reset_position": "Reset to Screen Center",
         "desc_quit": "Quit Safely",
-        # Prompts
-        "pomodoro_title": "Focus Pomodoro",
-        "prompt_translate": "Please translate the text currently in my clipboard and write the result back to the clipboard.",
-        "prompt_summarize": "Please summarize the key points of the text currently in my clipboard.",
-        "prompt_system_stats": "Please check my computer's current system resource status.",
+        # Prompts (shared via QUICK_ACTION_PROMPTS)
+        **QUICK_ACTION_PROMPTS["en"],
     },
 }
-
-
-def _normalize_language(lang: str | None) -> str:
-    return "en" if str(lang or "").strip().lower().startswith("en") else "zh_TW"
 
 
 def _ease_out_back(t: float) -> float:
@@ -150,14 +141,6 @@ def _ease_out_back(t: float) -> float:
 def _ease_out_cubic(t: float) -> float:
     p = max(0.0, min(1.0, t))
     return 1.0 - ((1.0 - p) ** 3)
-
-
-def _squared_distance_to_rect(point: QPoint, rect: QRect) -> int:
-    cx = max(rect.left(), min(point.x(), rect.right()))
-    cy = max(rect.top(), min(point.y(), rect.bottom()))
-    dx = point.x() - cx
-    dy = point.y() - cy
-    return dx * dx + dy * dy
 
 
 @dataclass(slots=True)
@@ -363,7 +346,7 @@ class RadialMenu(QWidget):
         self._event_bus = event_bus
         self._config = config
         self._cleaned_up = False
-        self._language: str = _normalize_language(getattr(config.pet, "language", "zh_TW"))
+        self._language: str = normalize_language(getattr(config.pet, "language", "zh_TW"))
         self._actions: list[str] = self._normalize_actions(
             getattr(config.pet, "radial_menu_actions", DEFAULT_RADIAL_MENU_ACTIONS)
         )
@@ -452,7 +435,7 @@ class RadialMenu(QWidget):
             self.update()
 
     def set_language(self, language: str) -> str:
-        self._language = _normalize_language(language)
+        self._language = normalize_language(language)
         if self.isVisible():
             self._rebuild_layout()
             self.update()
@@ -467,14 +450,11 @@ class RadialMenu(QWidget):
         self._current_skin = "flocked_3d" if str(skin).strip().lower() == "flocked_3d" else "storybook"
 
     def _label_for(self, key: str) -> str:
-        strings = RADIAL_ACTION_LABELS.get(self._language, RADIAL_ACTION_LABELS["zh_TW"])
-        if key == "nap_or_wake" and self._current_fsm_state == "sleeping":
-            return strings.get("nap_or_wake__wake", strings["nap_or_wake"])
-        return strings.get(key, key)
+        lookup = "nap_or_wake__wake" if (key == "nap_or_wake" and self._current_fsm_state == "sleeping") else key
+        return translate_text(RADIAL_ACTION_LABELS, self._language, lookup)
 
     def _prompt(self, key: str) -> str:
-        strings = RADIAL_ACTION_LABELS.get(self._language, RADIAL_ACTION_LABELS["zh_TW"])
-        return strings.get(key, key)
+        return translate_text(RADIAL_ACTION_LABELS, self._language, key)
 
     # ------------------------------------------------------------------
     # Lifecycle & Layout
@@ -521,19 +501,7 @@ class RadialMenu(QWidget):
         self.hide()
 
     def _select_target_screen(self, point: QPoint) -> QScreen | None:
-        screens = QGuiApplication.screens()
-        if not screens:
-            return QGuiApplication.primaryScreen()
-        for screen in screens:
-            if screen.availableGeometry().contains(point):
-                return screen
-        for screen in screens:
-            if screen.geometry().contains(point):
-                return screen
-        return min(
-            screens,
-            key=lambda scr: _squared_distance_to_rect(point, scr.availableGeometry()),
-        )
+        return select_target_screen(point)
 
     def _rebuild_layout(self) -> None:
         center_xy = self._CANVAS_SIZE * 0.5

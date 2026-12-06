@@ -486,6 +486,24 @@ class DailyQuestsPayload:
     reward_xp: int = 30
 
 
+def normalize_language(lang: str | None) -> str:
+    """Normalize any language string into canonical `'en'` or `'zh_TW'`."""
+    return "en" if str(lang or "").strip().lower().startswith("en") else "zh_TW"
+
+
+def extract_language_payload(payload: Any) -> str | None:
+    """Extract normalized language from a `LanguageChangedPayload`, str, dict, or object."""
+    if isinstance(payload, LanguageChangedPayload):
+        return normalize_language(payload.language)
+    if isinstance(payload, str):
+        return normalize_language(payload)
+    if isinstance(payload, dict) and "language" in payload:
+        return normalize_language(str(payload["language"]))
+    if hasattr(payload, "language"):
+        return normalize_language(str(getattr(payload, "language", "zh_TW")))
+    return None
+
+
 def _normalize_event_name(event_name: EventName | str) -> str:
     if isinstance(event_name, EventName):
         return event_name.value
@@ -677,4 +695,6 @@ __all__ = [
     "UpdateMemoryPayload",
     "UserMessagePayload",
     "VolumePayload",
+    "extract_language_payload",
+    "normalize_language",
 ]

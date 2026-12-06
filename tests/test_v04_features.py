@@ -435,3 +435,94 @@ async def test_app_startup_restores_persisted_accessories_on_pet_window(
         assert comp.status_panel.accessory_buttons["crown"].isChecked() is True
     finally:
         shutdown_components(comp, stop_loop=False)
+
+
+# ---------------------------------------------------------------------------
+# v0.4.2 Phase 1 & Phase 2 Regression Tests
+# ---------------------------------------------------------------------------
+
+
+def test_note_service_is_link_fail_closed_and_reexport(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from ai_pet.core import note_service
+    from ai_pet.tools import note_tool
+
+    assert note_tool.resolve_note_path is note_service.resolve_note_path
+
+    def _raise_oserror(self: Path) -> bool:
+        raise OSError("permission denied")
+
+    monkeypatch.setattr(Path, "is_symlink", _raise_oserror)
+    assert note_service._is_link(tmp_path / "any.md") is True
+
+
+@pytest.mark.asyncio
+async def test_manage_todos_tool_complete_advances_daily_quest_without_double_fire() -> None:
+    from ai_pet.tools.todo_timer_tool import ManageTodosTool
+
+    db = Database(":memory:")
+    db.initialize()
+    bus = EventBus()
+    profile_repo = PetProfileRepository(db)
+    activity_repo = ActivityLogRepository(db)
+    settings_repo = SettingsRepository(db)
+    todo_repo = TodoRepository(db)
+    engine = NurturingEngine(profile_repo, activity_repo, bus, settings_repo=settings_repo)
+    tool = ManageTodosTool(todo_repo, bus, on_todo_completed=engine.record_todo_completed)
+
+    try:
+        added = await tool.execute(action="add", title="完成報告")
+        assert added["ok"] is True
+        todo_id = int(added["item"]["id"])
+
+        completed = await tool.execute(action="complete", todo_id=todo_id)
+        assert completed["ok"] is True
+        counts_after_first = activity_repo.get_today_event_counts()
+        assert counts_after_first.get("todo_done", 0) == 1
+        quests = engine.compute_daily_quests()
+        assert {item.quest_id: item.completed for item in quests.items}["focus"] is True
+
+        # Completing an already-done todo must not double-fire todo_done
+        completed_again = await tool.execute(action="complete", todo_id=todo_id)
+        assert completed_again["ok"] is True
+        counts_after_second = activity_repo.get_today_event_counts()
+        assert counts_after_second.get("todo_done", 0) == 1
+    finally:
+        db.close()
+
+
+@pytest.mark.asyncio
+async def test_orchestrator_offline_replies_respect_english_language() -> None:
+    from ai_pet.ai.orchestrator import AgentOrchestrator
+
+    class _StubRegistry:
+        async def execute(self, name: str, **_kwargs: object) -> dict[str, object]:
+            assert name == "get_system_stats"
+            return {
+                "ok": True,
+                "cpu_percent": 12.5,
+                "cpu_count": 8,
+                "memory": {"percent": 40.0, "used_gb": 6.4, "total_gb": 16.0},
+            }
+
+    cfg = AppConfig()
+    cfg.pet.language = "en"
+    orchestrator = AgentOrchestrator.__new__(AgentOrchestrator)
+    orchestrator._config = cfg
+    orchestrator._tool_registry = _StubRegistry()  # type: ignore[assignment]
+
+    reply = orchestrator._offline_reply("no_model")
+    assert "offline mode" in reply.reply
+    assert "離線" not in reply.reply
+
+    stats_reply = await orchestrator._offline_system_stats_reply()
+    assert stats_reply is not None
+    assert "CPU: 12.5%" in stats_reply.reply
+    assert "電腦狀態" not in stats_reply.reply
+
+    cfg.pet.language = "zh_TW"
+    zh_reply = orchestrator._offline_reply("no_model")
+    assert "離線模式" in zh_reply.reply
+

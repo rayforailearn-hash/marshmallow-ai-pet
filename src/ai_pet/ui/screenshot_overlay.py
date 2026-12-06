@@ -30,8 +30,9 @@ from PySide6.QtWidgets import QWidget
 from ai_pet.core.event_bus import (
     EventBus,
     EventName,
-    LanguageChangedPayload,
     ScreenshotCapturedPayload,
+    extract_language_payload,
+    normalize_language,
 )
 
 CaptureBackend = Callable[[], QPixmap]
@@ -44,10 +45,6 @@ _OVERLAY_I18N: dict[str, dict[str, str]] = {
         "hint": "Drag to select an area to ask Marshmallow (Esc / Right-click to cancel)",
     },
 }
-
-
-def _normalize_language(lang: str | None) -> str:
-    return "en" if str(lang or "").strip().lower().startswith("en") else "zh_TW"
 
 
 def _default_screen_capture() -> tuple[QPixmap, QRect]:
@@ -76,7 +73,7 @@ class ScreenshotOverlay(QWidget):
     ) -> None:
         super().__init__(parent)
         self._event_bus = event_bus
-        self._language = _normalize_language(language)
+        self._language = normalize_language(language)
         self._capture_fn = capture_fn
         self._cleaned_up = False
 
@@ -105,7 +102,7 @@ class ScreenshotOverlay(QWidget):
         return self._language
 
     def set_language(self, language: str) -> str:
-        self._language = _normalize_language(language)
+        self._language = normalize_language(language)
         if self.isVisible():
             self.update()
         return self._language
@@ -214,12 +211,9 @@ class ScreenshotOverlay(QWidget):
     def _on_language_changed(self, payload: Any) -> None:
         if self._cleaned_up:
             return
-        if isinstance(payload, LanguageChangedPayload):
-            self.set_language(payload.language)
-        elif isinstance(payload, str):
-            self.set_language(payload)
-        elif hasattr(payload, "language"):
-            self.set_language(str(getattr(payload, "language", "zh_TW")))
+        lang = extract_language_payload(payload)
+        if lang is not None:
+            self.set_language(lang)
 
     # ------------------------------------------------------------------
     # Qt event overrides

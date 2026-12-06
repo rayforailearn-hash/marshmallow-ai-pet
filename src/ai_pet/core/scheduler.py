@@ -18,7 +18,6 @@ from ai_pet.core.event_bus import (
     DndChangedPayload,
     EventBus,
     EventName,
-    LanguageChangedPayload,
     PomodoroPayload,
     RequestStatePayload,
     ShowReplyPayload,
@@ -26,9 +25,11 @@ from ai_pet.core.event_bus import (
     TodoActionPayload,
     TodoItemView,
     TodosUpdatedPayload,
+    extract_language_payload,
+    normalize_language,
 )
 from ai_pet.core.fsm import PetState, is_time_in_quiet_hours
-from ai_pet.core.nurturing import NurturingEngine
+from ai_pet.core.nurturing import NurturingEngine, elapsed_seconds
 from ai_pet.storage.repositories import TodoReminderRecord, TodoRepository
 
 logger = logging.getLogger(__name__)
@@ -38,17 +39,8 @@ _MAX_RECENT_COMPLETED_TODOS = 10
 _DEFAULT_HEALTH_COOLDOWN_S = 900.0
 
 
-def _elapsed_seconds(start: datetime, end: datetime) -> float:
-    if (start.tzinfo is None) == (end.tzinfo is None):
-        return (end - start).total_seconds()
-    norm_start = (
-        start.astimezone().replace(tzinfo=None) if start.tzinfo is not None else start
-    )
-    norm_end = end.astimezone().replace(tzinfo=None) if end.tzinfo is not None else end
-    return (norm_end - norm_start).total_seconds()
-
-
-def _to_todo_view(record: TodoReminderRecord) -> TodoItemView:
+def to_todo_view(record: TodoReminderRecord) -> TodoItemView:
+    """Convert a `TodoReminderRecord` into an immutable UI-facing `TodoItemView`."""
     due_str = record.due_at.isoformat(timespec="minutes") if record.due_at is not None else None
     return TodoItemView(
         id=record.id,
@@ -133,7 +125,7 @@ class Scheduler:
 
     def set_language(self, language: str) -> str:
         """Switch scheduler notification/care language between `'zh_TW'` and `'en'`."""
-        self._language = "en" if str(language or "").strip().lower().startswith("en") else "zh_TW"
+        self._language = normalize_language(language)
         return self._language
 
     def _in_quiet_hours(self, ref_now: datetime) -> bool:
@@ -166,7 +158,7 @@ class Scheduler:
 
             if record.kind == "pomodoro":
                 if record.due_at is not None:
-                    elapsed_min = _elapsed_seconds(record.created_at, record.due_at) / 60.0
+                    elapsed_min = elapsed_seconds(record.created_at, record.due_at) / 60.0
                     duration_minutes = max(1, round(elapsed_min))
                 else:
                     duration_minutes = 25
@@ -217,7 +209,7 @@ class Scheduler:
         records = self._todo_repo.list_all()
         pending = [r for r in records if r.status == "pending"]
         completed = [r for r in records if r.status != "pending"][:_MAX_RECENT_COMPLETED_TODOS]
-        views = tuple(_to_todo_view(r) for r in (*pending, *completed))
+        views = tuple(to_todo_view(r) for r in (*pending, *completed))
         await self._event_bus.publish(
             EventName.TODOS_UPDATED,
             TodosUpdatedPayload(items=views),
@@ -260,7 +252,7 @@ class Scheduler:
             return snapshot
         if (
             self._last_health_alert_at is not None
-            and _elapsed_seconds(self._last_health_alert_at, ref_now) < self._health_cooldown_s
+            and elapsed_seconds(self._last_health_alert_at, ref_now) < self._health_cooldown_s
         ):
             return snapshot
 
@@ -288,7 +280,7 @@ class Scheduler:
         ref_now = now if now is not None else self._now_provider()
         if self._dnd_enabled or self._in_quiet_hours(ref_now):
             return False
-        elapsed_min = _elapsed_seconds(self._last_sit_care_at, ref_now) / 60.0
+        elapsed_min = elapsed_seconds(self._last_sit_care_at, ref_now) / 60.0
         if elapsed_min < self._sit_reminder_minutes:
             return False
 
@@ -451,12 +443,9 @@ class Scheduler:
             self._last_sit_care_at = self._now_provider()
 
         def _on_language_changed(payload: Any) -> None:
-            if isinstance(payload, LanguageChangedPayload):
-                self.set_language(payload.language)
-            elif isinstance(payload, str):
-                self.set_language(payload)
-            elif hasattr(payload, "language"):
-                self.set_language(str(getattr(payload, "language", "zh_TW")))
+            lang = extract_language_payload(payload)
+            if lang is not None:
+                self.set_language(lang)
 
         return [
             self._event_bus.subscribe(EventName.REQUEST_TODOS, _on_request_todos),
@@ -566,4 +555,4 @@ class Scheduler:
                 await task
 
 
-__all__ = ["Scheduler"]
+__all__ = ["Scheduler", "to_todo_view"]

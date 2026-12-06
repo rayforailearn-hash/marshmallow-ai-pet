@@ -55,10 +55,6 @@ class ToolRegistry:
             raise ValueError("Tool must define a non-empty 'name'")
         self._tools[name] = tool
 
-    def unregister(self, name: str) -> bool:
-        """Remove a registered tool by name. Returns True if removed."""
-        return self._tools.pop(name, None) is not None
-
     def get(self, name: str) -> BaseTool | None:
         """Look up a registered tool by name."""
         return self._tools.get(name)

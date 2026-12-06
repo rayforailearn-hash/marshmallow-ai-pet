@@ -210,20 +210,28 @@ class AgentOrchestrator:
 
     def _offline_reply(self, reason: str, *, exc: Exception | None = None) -> PetReply:
         pet_name = self._config.pet.name
+        is_en = self._is_english()
         if reason == "no_model":
             msg = (
-                f"嗚…{pet_name}現在處於離線模式喔！還沒偵測到 {self._config.llm.api_key_env} 金鑰"
+                f"Aw... {pet_name} is in offline mode right now! No {self._config.llm.api_key_env} key detected "
+                "(or switch to local Ollama). Petting, snacks, todos, and Pomodoro still work normally!"
+                if is_en
+                else f"嗚…{pet_name}現在處於離線模式喔！還沒偵測到 {self._config.llm.api_key_env} 金鑰"
                 "（或可改用本機 Ollama）。不過摸頭、餵食、待辦與番茄鐘都還是可以正常使用喔！"
             )
             return PetReply(reply=msg, emotion="tired", action="yawn")
         if reason == "timeout":
             msg = (
-                f"呼…{pet_name}想得太久逾時了，網路或模型現在有點慢，稍後再試一次好嗎？"
+                f"Phew... {pet_name} timed out waiting for the AI model. The network looks slow—try again in a moment!"
+                if is_en
+                else f"呼…{pet_name}想得太久逾時了，網路或模型現在有點慢，稍後再試一次好嗎？"
             )
             return PetReply(reply=msg, emotion="tired", action="sweat")
         if reason == "usage_limit":
             msg = (
-                f"嗚哇…{pet_name}剛剛查工具查到頭暈打結了！可以換個更具體的方式告訴我嗎？"
+                f"Whoa... {pet_name} got dizzy calling tools too many times! Could you rephrase more specifically?"
+                if is_en
+                else f"嗚哇…{pet_name}剛剛查工具查到頭暈打結了！可以換個更具體的方式告訴我嗎？"
             )
             return PetReply(reply=msg, emotion="tired", action="sweat")
 
@@ -238,9 +246,12 @@ class AgentOrchestrator:
                 or "permission_denied" in lower_err
             ):
                 msg = (
-                    f"嗚嗚…{pet_name}被 API 擋下來了（HTTP 403 權限拒絕）："
+                    f"Oh no... {pet_name} hit HTTP 403 permission denied for {self._config.llm.provider}. "
+                    "Please check that the API is enabled and your key has permissions."
+                    if is_en
+                    else f"嗚嗚…{pet_name}被 API 擋下來了（HTTP 403 權限拒絕）："
                     f"目前金鑰所屬專案尚未啟用 {self._config.llm.provider} API，或金鑰權限不足。"
-                    f"請前往供應商控制台啟用 API 後再試一次喔！"
+                    "請前往供應商控制台啟用 API 後再試一次喔！"
                 )
                 return PetReply(reply=msg, emotion="worried", action="sweat")
             if (
@@ -250,24 +261,34 @@ class AgentOrchestrator:
                 or "authentication" in type(exc).__name__.lower()
             ):
                 msg = (
-                    f"嗚嗚…{pet_name}驗證金鑰失敗（HTTP 401）："
+                    f"Oh no... {pet_name} couldn't verify the API key (HTTP 401). "
+                    f"Please check {self._config.llm.api_key_env} in `.env`."
+                    if is_en
+                    else f"嗚嗚…{pet_name}驗證金鑰失敗（HTTP 401）："
                     f"請檢查 `.env` 中的 {self._config.llm.api_key_env} 是否正確有效。"
                 )
                 return PetReply(reply=msg, emotion="worried", action="sweat")
             if status_code == 429 or "resource_exhausted" in lower_err or "rate limit" in lower_err:
                 msg = (
-                    f"呼…{pet_name}遇到 API 頻率或額度上限（HTTP 429），稍等一下或換個模型再試試看喔！"
+                    f"Phew... {pet_name} hit the API rate or quota limit (HTTP 429). Please wait a moment or try another model!"
+                    if is_en
+                    else f"呼…{pet_name}遇到 API 頻率或額度上限（HTTP 429），稍等一下或換個模型再試試看喔！"
                 )
                 return PetReply(reply=msg, emotion="tired", action="sweat")
             if status_code == 404 or "not_found" in lower_err:
                 msg = (
-                    f"咦？找不到模型「{self._config.llm.model}」（HTTP 404），"
+                    f"Hmm? Model `{self._config.llm.model}` was not found (HTTP 404). "
+                    "Please check `llm.model` in config.yaml."
+                    if is_en
+                    else f"咦？找不到模型「{self._config.llm.model}」（HTTP 404），"
                     "請檢查 config.yaml 裡的 llm.model 設定是否正確。"
                 )
                 return PetReply(reply=msg, emotion="curious", action="sweat")
 
         msg = (
-            f"嗚嗚，{pet_name}剛剛連不上大腦雲端，先休息喘口氣！等等網路恢復再陪你聊喔。"
+            f"Aw, {pet_name} couldn't reach the AI cloud right now. Let's take a breather and try again soon!"
+            if is_en
+            else f"嗚嗚，{pet_name}剛剛連不上大腦雲端，先休息喘口氣！等等網路恢復再陪你聊喔。"
         )
         return PetReply(reply=msg, emotion="tired", action="yawn")
 
@@ -278,43 +299,75 @@ class AgentOrchestrator:
             return None
 
         pet_name = self._config.pet.name
+        is_en = self._is_english()
         cpu_pct = result.get("cpu_percent")
         cpu_cnt = result.get("cpu_count")
         mem = result.get("memory") or {}
         disk = result.get("disk") or {}
         battery = result.get("battery") or {}
 
-        lines = [f"（離線本機查詢）{pet_name}幫你看了目前的電腦狀態："]
+        lines = [
+            f"(Offline Local Check) {pet_name} checked your system status:"
+            if is_en
+            else f"（離線本機查詢）{pet_name}幫你看了目前的電腦狀態："
+        ]
         if isinstance(cpu_pct, (int, float)):
-            core_text = f"（{cpu_cnt} 核心）" if cpu_cnt else ""
-            lines.append(f"• CPU：{float(cpu_pct):.1f}%{core_text}")
+            if is_en:
+                core_text = f" ({cpu_cnt} cores)" if cpu_cnt else ""
+                lines.append(f"• CPU: {float(cpu_pct):.1f}%{core_text}")
+            else:
+                core_text = f"（{cpu_cnt} 核心）" if cpu_cnt else ""
+                lines.append(f"• CPU：{float(cpu_pct):.1f}%{core_text}")
 
         if isinstance(mem, dict) and isinstance(mem.get("percent"), (int, float)):
             used_gb = float(mem.get("used_gb", 0.0))
             total_gb = float(mem.get("total_gb", 0.0))
-            lines.append(
-                f"• 記憶體（RAM）：{float(mem['percent']):.1f}%（已用 {used_gb:.2f} / {total_gb:.2f} GB）"
-            )
+            if is_en:
+                lines.append(
+                    f"• Memory (RAM): {float(mem['percent']):.1f}% ({used_gb:.2f} / {total_gb:.2f} GB used)"
+                )
+            else:
+                lines.append(
+                    f"• 記憶體（RAM）：{float(mem['percent']):.1f}%（已用 {used_gb:.2f} / {total_gb:.2f} GB）"
+                )
 
         if isinstance(disk, dict):
             disk_path = disk.get("path", "-")
             if "error" in disk:
-                lines.append(f"• 磁碟（{disk_path}）：讀取失敗（{disk['error']}）")
+                lines.append(
+                    f"• Disk ({disk_path}): failed ({disk['error']})"
+                    if is_en
+                    else f"• 磁碟（{disk_path}）：讀取失敗（{disk['error']}）"
+                )
             elif isinstance(disk.get("percent"), (int, float)):
                 free_gb = float(disk.get("free_gb", 0.0))
                 total_gb = float(disk.get("total_gb", 0.0))
-                lines.append(
-                    f"• 磁碟（{disk_path}）：已用 {float(disk['percent']):.1f}%（剩餘 {free_gb:.2f} / {total_gb:.2f} GB）"
-                )
+                if is_en:
+                    lines.append(
+                        f"• Disk ({disk_path}): {float(disk['percent']):.1f}% used ({free_gb:.2f} / {total_gb:.2f} GB free)"
+                    )
+                else:
+                    lines.append(
+                        f"• 磁碟（{disk_path}）：已用 {float(disk['percent']):.1f}%（剩餘 {free_gb:.2f} / {total_gb:.2f} GB）"
+                    )
 
         if isinstance(battery, dict) and battery.get("present"):
-            plugged = "充電中" if battery.get("power_plugged") else "未接電源"
             mins = battery.get("minutes_left")
-            extra = f"，約剩 {mins} 分鐘" if isinstance(mins, int) else ""
             batt_pct = float(battery.get("percent", 0.0))
-            lines.append(f"• 電池電量：{batt_pct:.1f}%（{plugged}{extra}）")
+            if is_en:
+                plugged = "charging" if battery.get("power_plugged") else "on battery"
+                extra = f", ~{mins} min left" if isinstance(mins, int) else ""
+                lines.append(f"• Battery: {batt_pct:.1f}% ({plugged}{extra})")
+            else:
+                plugged = "充電中" if battery.get("power_plugged") else "未接電源"
+                extra = f"，約剩 {mins} 分鐘" if isinstance(mins, int) else ""
+                lines.append(f"• 電池電量：{batt_pct:.1f}%（{plugged}{extra}）")
         else:
-            lines.append("• 電池電量：桌面供電（無內建電池）")
+            lines.append(
+                "• Battery: AC desktop power (no battery)"
+                if is_en
+                else "• 電池電量：桌面供電（無內建電池）"
+            )
 
         return PetReply(
             reply="\n".join(lines),
@@ -353,55 +406,42 @@ class AgentOrchestrator:
             ),
         )
 
-    async def handle_user_message(
+    async def _execute_agent_turn(
         self,
-        text: str,
+        *,
+        model_input: Any,
+        user_log_text: str,
+        state_reason: str,
         quick_action: str | None = None,
+        extra_traits: tuple[str, ...] = (),
+        reward_detail: str | None = None,
+        force_tool_reward: bool = False,
+        multimodal: bool = False,
+        allow_clipboard_fallback: bool = False,
     ) -> PetReply:
-        """Process a user chat turn end-to-end with timeout and offline degradation."""
+        """Unified locked agent execution pipeline for chat, file-drop, and multimodal Q&A."""
         async with self._run_lock:
-            cleaned_text = (text or "").strip()
-            if not cleaned_text and quick_action:
-                cleaned_text = _QUICK_ACTION_DEFAULT_PROMPTS.get(
-                    quick_action,
-                    f"請幫我執行快捷任務：{quick_action}",
-                )
-
-            if not cleaned_text:
-                empty_reply = PetReply(
-                    reply="嗯？主人好像還沒輸入內容呢，想聊什麼或要我幫忙做什麼呢？",
-                    emotion="curious",
-                    action="nod",
-                )
-                await self._event_bus.publish(
-                    EventName.SHOW_REPLY,
-                    ShowReplyPayload(
-                        reply=empty_reply.reply,
-                        emotion=empty_reply.emotion,
-                        action=empty_reply.action,
-                        xp_delta=0,
-                    ),
-                )
-                return empty_reply
-
             await self._event_bus.publish(EventName.AI_THINKING, None)
             await self._event_bus.publish(
                 EventName.REQUEST_STATE,
                 RequestStatePayload(
                     state=PetState.THINKING.value,
-                    reason="user_message",
+                    reason=state_reason,
                 ),
             )
 
             deps = self._build_deps(quick_action=quick_action)
             agent = self._ensure_agent()
-
             degraded = False
             reply: PetReply
 
             if agent is None:
                 degraded = True
-                reply = await self._degraded_reply("no_model", quick_action=quick_action)
+                reply = (
+                    self._offline_reply("no_model")
+                    if multimodal
+                    else await self._degraded_reply("no_model", quick_action=quick_action)
+                )
             else:
                 try:
                     history = self._memory_manager.build_message_history()
@@ -412,7 +452,7 @@ class AgentOrchestrator:
                 try:
                     run_result = await asyncio.wait_for(
                         agent.run(
-                            cleaned_text,
+                            model_input,
                             deps=deps,
                             message_history=history or None,
                             usage_limits=UsageLimits(request_limit=4),
@@ -426,21 +466,39 @@ class AgentOrchestrator:
                         self._config.llm.timeout_seconds,
                     )
                     degraded = True
-                    reply = await self._degraded_reply("timeout", quick_action=quick_action)
+                    reply = (
+                        self._offline_reply("timeout")
+                        if multimodal
+                        else await self._degraded_reply("timeout", quick_action=quick_action)
+                    )
                 except UsageLimitExceeded:
                     logger.warning("LLM agent exceeded request_limit=4")
                     degraded = True
-                    reply = await self._degraded_reply("usage_limit", quick_action=quick_action)
+                    reply = (
+                        self._offline_reply("usage_limit")
+                        if multimodal
+                        else await self._degraded_reply("usage_limit", quick_action=quick_action)
+                    )
                 except Exception as exc:
-                    logger.exception("LLM agent execution failed; falling back to offline reply")
                     degraded = True
-                    reply = await self._degraded_reply("error", exc=exc, quick_action=quick_action)
+                    if multimodal and self._is_non_vision_error(exc):
+                        logger.warning("Current model rejected multimodal image input: %s", exc)
+                        reply = self._non_vision_fallback_reply()
+                    else:
+                        logger.exception("LLM agent execution failed; falling back to offline reply")
+                        reply = (
+                            self._offline_reply("error", exc=exc)
+                            if multimodal
+                            else await self._degraded_reply(
+                                "error", exc=exc, quick_action=quick_action
+                            )
+                        )
 
             xp_delta = 0
             if not degraded:
                 try:
                     self._memory_manager.save_turn(
-                        cleaned_text,
+                        user_log_text,
                         reply,
                         tool_calls=deps.used_tools,
                     )
@@ -450,11 +508,12 @@ class AgentOrchestrator:
                     logger.exception("Failed to persist conversation or memory candidate")
 
                 try:
-                    if deps.used_tools:
-                        unique_traits = list(dict.fromkeys(deps.used_traits))
+                    if force_tool_reward or deps.used_tools:
+                        merged_traits = list(dict.fromkeys([*extra_traits, *deps.used_traits]))
+                        resolved_detail = reward_detail or ",".join(deps.used_tools) or state_reason
                         _, xp_delta = await self._nurturing_engine.apply_tool_reward(
-                            traits=unique_traits,
-                            detail=",".join(deps.used_tools),
+                            traits=merged_traits,
+                            detail=resolved_detail,
                         )
                     else:
                         _, xp_delta = await self._nurturing_engine.apply_ai_chat_reward(
@@ -464,12 +523,14 @@ class AgentOrchestrator:
                     logger.exception("Failed to apply nurturing reward after AI reply")
                     xp_delta = 0
 
-            clipboard_text: str | None = deps.last_clipboard_output
-            if clipboard_text is None and (
-                quick_action in ("translate_clipboard", "summarize_clipboard")
-                or "get_clipboard" in deps.used_tools
-            ):
-                clipboard_text = reply.reply
+            clipboard_text: str | None = None
+            if allow_clipboard_fallback:
+                clipboard_text = deps.last_clipboard_output
+                if clipboard_text is None and (
+                    quick_action in ("translate_clipboard", "summarize_clipboard")
+                    or "get_clipboard" in deps.used_tools
+                ):
+                    clipboard_text = reply.reply
 
             await self._finish_state_for_reply(reply)
             await self._event_bus.publish(
@@ -483,6 +544,48 @@ class AgentOrchestrator:
                 ),
             )
             return reply
+
+    async def handle_user_message(
+        self,
+        text: str,
+        quick_action: str | None = None,
+    ) -> PetReply:
+        """Process a user chat turn end-to-end with timeout and offline degradation."""
+        cleaned_text = (text or "").strip()
+        if not cleaned_text and quick_action:
+            cleaned_text = _QUICK_ACTION_DEFAULT_PROMPTS.get(
+                quick_action,
+                f"請幫我執行快捷任務：{quick_action}",
+            )
+
+        if not cleaned_text:
+            empty_reply = PetReply(
+                reply=(
+                    "Hmm? Looks like your message is empty—what would you like to chat about?"
+                    if self._is_english()
+                    else "嗯？主人好像還沒輸入內容呢，想聊什麼或要我幫忙做什麼呢？"
+                ),
+                emotion="curious",
+                action="nod",
+            )
+            await self._event_bus.publish(
+                EventName.SHOW_REPLY,
+                ShowReplyPayload(
+                    reply=empty_reply.reply,
+                    emotion=empty_reply.emotion,
+                    action=empty_reply.action,
+                    xp_delta=0,
+                ),
+            )
+            return empty_reply
+
+        return await self._execute_agent_turn(
+            model_input=cleaned_text,
+            user_log_text=cleaned_text,
+            state_reason="user_message",
+            quick_action=quick_action,
+            allow_clipboard_fallback=True,
+        )
 
     def _is_english(self) -> bool:
         return str(getattr(self._config.pet, "language", "zh_TW")).strip().lower().startswith("en")
@@ -570,91 +673,20 @@ class AgentOrchestrator:
         detail: str,
     ) -> PetReply:
         """Run a vision-enabled PydanticAI query with graceful non-vision & offline fallbacks."""
-        async with self._run_lock:
-            await self._event_bus.publish(EventName.AI_THINKING, None)
-            await self._event_bus.publish(
-                EventName.REQUEST_STATE,
-                RequestStatePayload(
-                    state=PetState.THINKING.value,
-                    reason=detail,
-                ),
-            )
-
-            deps = self._build_deps(quick_action=detail)
-            agent = self._ensure_agent()
-            degraded = False
-            reply: PetReply
-
-            if agent is None:
-                degraded = True
-                reply = self._offline_reply("no_model")
-            else:
-                try:
-                    history = self._memory_manager.build_message_history()
-                except Exception:
-                    logger.exception("Failed to read conversation history")
-                    history = []
-
-                user_input: list[Any] = [
-                    prompt_text,
-                    BinaryContent(data=image_bytes, media_type=mime_type or "image/png"),
-                ]
-                try:
-                    run_result = await asyncio.wait_for(
-                        agent.run(
-                            user_input,
-                            deps=deps,
-                            message_history=history or None,
-                            usage_limits=UsageLimits(request_limit=4),
-                        ),
-                        timeout=float(self._config.llm.timeout_seconds),
-                    )
-                    reply = self._coerce_reply(run_result.output)
-                except TimeoutError:
-                    degraded = True
-                    reply = self._offline_reply("timeout")
-                except UsageLimitExceeded:
-                    degraded = True
-                    reply = self._offline_reply("usage_limit")
-                except Exception as exc:
-                    degraded = True
-                    if self._is_non_vision_error(exc):
-                        logger.warning("Current model rejected multimodal image input: %s", exc)
-                        reply = self._non_vision_fallback_reply()
-                    else:
-                        logger.exception("Multimodal LLM run failed")
-                        reply = self._offline_reply("error", exc=exc)
-
-            xp_delta = 0
-            if not degraded:
-                try:
-                    self._memory_manager.save_turn(user_log_text, reply, tool_calls=deps.used_tools)
-                    if reply.memory_candidate:
-                        self._memory_manager.save_memory(reply.memory_candidate)
-                except Exception:
-                    logger.exception("Failed to persist multimodal conversation turn")
-
-                try:
-                    merged_traits = list(dict.fromkeys([*traits, *deps.used_traits]))
-                    _, xp_delta = await self._nurturing_engine.apply_tool_reward(
-                        traits=merged_traits,
-                        detail=detail,
-                    )
-                except Exception:
-                    logger.exception("Failed to apply multimodal nurturing reward")
-                    xp_delta = 0
-
-            await self._finish_state_for_reply(reply)
-            await self._event_bus.publish(
-                EventName.SHOW_REPLY,
-                ShowReplyPayload(
-                    reply=reply.reply,
-                    emotion=reply.emotion,
-                    action=reply.action,
-                    xp_delta=xp_delta,
-                ),
-            )
-            return reply
+        user_input: list[Any] = [
+            prompt_text,
+            BinaryContent(data=image_bytes, media_type=mime_type or "image/png"),
+        ]
+        return await self._execute_agent_turn(
+            model_input=user_input,
+            user_log_text=user_log_text,
+            state_reason=detail,
+            quick_action=detail,
+            extra_traits=traits,
+            reward_detail=detail,
+            force_tool_reward=True,
+            multimodal=True,
+        )
 
     async def handle_file_dropped(self, file_path: str) -> PetReply:
         """Read a user-dropped local file safely and summarize/explain it."""
@@ -718,80 +750,15 @@ class AgentOrchestrator:
             )
             reward_traits = ("scholar",)
 
-        async with self._run_lock:
-            await self._event_bus.publish(EventName.AI_THINKING, None)
-            await self._event_bus.publish(
-                EventName.REQUEST_STATE,
-                RequestStatePayload(state=PetState.THINKING.value, reason="file_dropped"),
-            )
-            deps = self._build_deps(quick_action="file_dropped")
-            agent = self._ensure_agent()
-            degraded = False
-            reply: PetReply
-
-            if agent is None:
-                degraded = True
-                reply = self._offline_reply("no_model")
-            else:
-                try:
-                    history = self._memory_manager.build_message_history()
-                except Exception:
-                    history = []
-                try:
-                    run_result = await asyncio.wait_for(
-                        agent.run(
-                            prompt,
-                            deps=deps,
-                            message_history=history or None,
-                            usage_limits=UsageLimits(request_limit=4),
-                        ),
-                        timeout=float(self._config.llm.timeout_seconds),
-                    )
-                    reply = self._coerce_reply(run_result.output)
-                except TimeoutError:
-                    degraded = True
-                    reply = self._offline_reply("timeout")
-                except UsageLimitExceeded:
-                    degraded = True
-                    reply = self._offline_reply("usage_limit")
-                except Exception as exc:
-                    logger.exception("File drop LLM run failed")
-                    degraded = True
-                    reply = self._offline_reply("error", exc=exc)
-
-            xp_delta = 0
-            if not degraded:
-                try:
-                    self._memory_manager.save_turn(
-                        f"[File Dropped: {doc.file_name}]",
-                        reply,
-                        tool_calls=deps.used_tools,
-                    )
-                    if reply.memory_candidate:
-                        self._memory_manager.save_memory(reply.memory_candidate)
-                except Exception:
-                    logger.exception("Failed to save file-drop conversation turn")
-
-                try:
-                    merged_traits = list(dict.fromkeys([*reward_traits, *deps.used_traits]))
-                    _, xp_delta = await self._nurturing_engine.apply_tool_reward(
-                        traits=merged_traits,
-                        detail=f"file_drop:{doc.extension}",
-                    )
-                except Exception:
-                    xp_delta = 0
-
-            await self._finish_state_for_reply(reply)
-            await self._event_bus.publish(
-                EventName.SHOW_REPLY,
-                ShowReplyPayload(
-                    reply=reply.reply,
-                    emotion=reply.emotion,
-                    action=reply.action,
-                    xp_delta=xp_delta,
-                ),
-            )
-            return reply
+        return await self._execute_agent_turn(
+            model_input=prompt,
+            user_log_text=f"[File Dropped: {doc.file_name}]",
+            state_reason="file_dropped",
+            quick_action="file_dropped",
+            extra_traits=reward_traits,
+            reward_detail=f"file_drop:{doc.extension}",
+            force_tool_reward=True,
+        )
 
     async def handle_screenshot_captured(self, payload: ScreenshotCapturedPayload) -> PetReply:
         """Analyze a user-selected screen snip via a vision-capable model."""

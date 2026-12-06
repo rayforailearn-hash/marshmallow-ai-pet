@@ -434,7 +434,13 @@ def create_app_components(
         )
     )
     tool_registry.register(SetClipboardTool(writer=clipboard_writer))
-    tool_registry.register(ManageTodosTool(todo_repo, event_bus))
+    tool_registry.register(
+        ManageTodosTool(
+            todo_repo,
+            event_bus,
+            on_todo_completed=nurturing.record_todo_completed,
+        )
+    )
     tool_registry.register(SetTimerTool(todo_repo, event_bus))
     tool_registry.register(GetSystemStatsTool())
     tool_registry.register(AppendNoteTool(notes_file=resolved_config.assistant.notes_file))

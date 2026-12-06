@@ -42,9 +42,15 @@ from ai_pet.core.event_bus import (
     LanguageChangedPayload,
     SettingsSavedPayload,
     SkinChangedPayload,
+    extract_language_payload,
+    normalize_language,
 )
 from ai_pet.ui.radial_menu import RADIAL_ACTION_LABELS
-from ai_pet.ui.style_helpers import build_input_controls_qss
+from ai_pet.ui.style_helpers import (
+    build_input_controls_qss,
+    build_marshmallow_base_qss,
+    translate_text,
+)
 
 _SKIN_KEYS: tuple[str, ...] = ("storybook", "flocked_3d")
 
@@ -286,22 +292,6 @@ QTabWidget#settingsTabs::pane {
     border-radius: 10px;
     background-color: #FFFFFF;
 }
-QTabWidget#settingsTabs QTabBar::tab {
-    background-color: #EDF6FC;
-    color: #4D6C84;
-    border: 1px solid #C4DDF0;
-    border-top-left-radius: 8px;
-    border-top-right-radius: 8px;
-    padding: 6px 12px;
-    margin-right: 3px;
-    font-size: 9pt;
-    font-weight: 600;
-}
-QTabWidget#settingsTabs QTabBar::tab:selected {
-    background-color: #5FA8D3;
-    color: #FFFDF9;
-    border-color: #5FA8D3;
-}
 QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QListWidget {
     background-color: #FFFDF9;
     color: #3D2E25;
@@ -313,44 +303,7 @@ QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QListWidget {
 QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {
     border-color: #5FA8D3;
 }
-QPushButton#primaryButton {
-    background-color: #5FA8D3;
-    color: #FFFDF9;
-    border: none;
-    border-radius: 8px;
-    padding: 7px 16px;
-    font-size: 9.5pt;
-    font-weight: 700;
-}
-QPushButton#primaryButton:hover {
-    background-color: #4D98C4;
-}
-QPushButton#actionButton {
-    background-color: #EDF6FC;
-    color: #3B5F7A;
-    border: 1px solid #C1DFEF;
-    border-radius: 8px;
-    padding: 6px 12px;
-    font-size: 9pt;
-    font-weight: 600;
-}
-QPushButton#actionButton:hover {
-    background-color: #DCEEF9;
-}
-QPushButton#dangerButton {
-    background-color: #FFF1EE;
-    color: #9E3F31;
-    border: 1px solid #E8BBB2;
-    border-radius: 8px;
-    padding: 5px 10px;
-    font-size: 8.5pt;
-    font-weight: 600;
-}
 """
-
-
-def _normalize_language(lang: str | None) -> str:
-    return "en" if str(lang or "").strip().lower().startswith("en") else "zh_TW"
 
 
 class SettingsDialog(QWidget):
@@ -367,13 +320,15 @@ class SettingsDialog(QWidget):
         self._config = config
         self._cleaned_up = False
         self._whitelist_map: dict[str, str] = {}
-        self._language: str = _normalize_language(getattr(config.pet, "language", "zh_TW"))
+        self._language: str = normalize_language(getattr(config.pet, "language", "zh_TW"))
 
         self.setObjectName("settingsDialog")
         self.setWindowFlags(Qt.WindowType.Window | Qt.WindowType.WindowStaysOnTopHint)
         self.setMinimumSize(460, 520)
         self.resize(520, 580)
-        self.setStyleSheet(_SETTINGS_STYLESHEET + build_input_controls_qss())
+        self.setStyleSheet(
+            build_marshmallow_base_qss() + _SETTINGS_STYLESHEET + build_input_controls_qss()
+        )
 
         root = QVBoxLayout(self)
         root.setContentsMargins(14, 14, 14, 14)
@@ -439,13 +394,11 @@ class SettingsDialog(QWidget):
         return self._language
 
     def _t(self, key: str, **kwargs: Any) -> str:
-        strings = _SETTINGS_I18N.get(self._language, _SETTINGS_I18N["zh_TW"])
-        template = strings.get(key, _SETTINGS_I18N["zh_TW"].get(key, key))
-        return template.format(**kwargs) if kwargs else template
+        return translate_text(_SETTINGS_I18N, self._language, key, **kwargs)
 
     def set_language(self, language: str) -> str:
         """Switch every label, tab, checkbox, combo item, and button to `zh_TW` or `en`."""
-        self._language = _normalize_language(language)
+        self._language = normalize_language(language)
         if not self._cleaned_up:
             blocker = QSignalBlocker(self._language_combo)
             try:
@@ -1065,7 +1018,7 @@ class SettingsDialog(QWidget):
     def _on_language_combo_changed(self, _index: int) -> None:
         if self._cleaned_up:
             return
-        selected = _normalize_language(str(self._language_combo.currentData() or "zh_TW"))
+        selected = normalize_language(str(self._language_combo.currentData() or "zh_TW"))
         if selected != self._language:
             self.set_language(selected)
             self._event_bus.emit_nowait(
@@ -1127,7 +1080,7 @@ class SettingsDialog(QWidget):
             {
                 "name": self._pet_name_input.text().strip(),
                 "skin": str(self._skin_combo.currentData() or getattr(self._config.pet, "skin", "storybook")),
-                "language": _normalize_language(
+                "language": normalize_language(
                     str(self._language_combo.currentData() or self._language)
                 ),
                 "scale": round(float(self._scale_spin.value()), 2),
@@ -1238,15 +1191,9 @@ class SettingsDialog(QWidget):
     def _on_language_changed(self, payload: Any) -> None:
         if self._cleaned_up:
             return
-        if isinstance(payload, LanguageChangedPayload):
-            raw = payload.language
-        elif isinstance(payload, str):
-            raw = payload
-        elif hasattr(payload, "language"):
-            raw = str(getattr(payload, "language", "zh_TW"))
-        else:
-            return
-        self.set_language(raw)
+        lang = extract_language_payload(payload)
+        if lang is not None:
+            self.set_language(lang)
 
     def _on_skin_changed(self, payload: Any) -> None:
         if self._cleaned_up:
