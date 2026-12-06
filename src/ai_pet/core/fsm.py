@@ -437,9 +437,15 @@ class BehaviorFSM:
             await self.release_state(PetState.DRAGGING, reason="drag_ended")
 
         async def _on_pet_petted(_payload: Any) -> None:
+            if self._studying_active:
+                logger.debug("Ignoring PET_PETTED while Pomodoro focus mode is active")
+                return
             await self.request_state(PetState.HAPPY, reason="pet_petted")
 
         async def _on_feed_pet(_payload: Any) -> None:
+            if self._studying_active:
+                logger.debug("Ignoring FEED_PET while Pomodoro focus mode is active")
+                return
             await self.request_state(PetState.EATING, reason="feed_pet", duration_s=3.5)
 
         async def _on_nap_requested(_payload: Any) -> None:
@@ -451,6 +457,10 @@ class BehaviorFSM:
         async def _on_alert(payload: Any) -> None:
             if self._dnd_enabled:
                 logger.debug("Suppressing ALERT transition due to active DND mode")
+                return
+            source = payload.source if isinstance(payload, AlertPayload) else str(getattr(payload, "source", ""))
+            if self._studying_active and source != "pomodoro":
+                logger.debug("Suppressing non-pomodoro ALERT (%s) during active Pomodoro", source)
                 return
             duration_s = payload.duration_s if isinstance(payload, AlertPayload) else 8.0
             await self.request_state(PetState.ALERT, reason="alert", duration_s=duration_s)

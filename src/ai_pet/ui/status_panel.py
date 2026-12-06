@@ -1275,12 +1275,18 @@ class StatusPanel(QWidget):
         self._volume_label.setText(f"{clamped}%")
         self._event_bus.emit_nowait(EventName.SET_VOLUME, VolumePayload(volume=self._volume))
 
-    def _on_pet_clicked(self) -> None:
+    def _set_pomodoro_interaction_locked(self, locked: bool) -> None:
+        is_locked = bool(locked)
         if not self._cleaned_up:
+            self._pet_button.setEnabled(not is_locked)
+            self._feed_button.setEnabled(not is_locked)
+
+    def _on_pet_clicked(self) -> None:
+        if not self._cleaned_up and self._active_pomodoro_due is None:
             self._event_bus.emit_nowait(EventName.PET_PETTED, PetPettedPayload(intensity=1.0))
 
     def _on_feed_clicked(self) -> None:
-        if not self._cleaned_up:
+        if not self._cleaned_up and self._active_pomodoro_due is None:
             self._event_bus.emit_nowait(EventName.FEED_PET, FeedPetPayload(snack="cookie"))
 
     def _on_pomodoro_minutes_changed(self, minutes: int) -> None:
@@ -1462,11 +1468,14 @@ class StatusPanel(QWidget):
         if next_due is not None:
             self._active_pomodoro_title = next_title
             self._active_pomodoro_due = next_due
+            self._set_pomodoro_interaction_locked(True)
             self._update_pomodoro_countdown()
             if not self._pomodoro_timer.isActive():
                 self._pomodoro_timer.start()
         elif self._active_pomodoro_due is not None:
             self._clear_pomodoro_countdown()
+        else:
+            self._set_pomodoro_interaction_locked(False)
 
     def _clear_pomodoro_countdown(self) -> None:
         self._active_pomodoro_title = ""
@@ -1474,6 +1483,7 @@ class StatusPanel(QWidget):
         self._pomodoro_timer.stop()
         self._pomodoro_banner.setText("")
         self._pomodoro_banner.hide()
+        self._set_pomodoro_interaction_locked(False)
 
     def _update_pomodoro_countdown(self) -> None:
         if self._cleaned_up or self._active_pomodoro_due is None:
@@ -1512,6 +1522,7 @@ class StatusPanel(QWidget):
 
         self._active_pomodoro_title = title
         self._active_pomodoro_due = datetime.now() + timedelta(minutes=duration)
+        self._set_pomodoro_interaction_locked(True)
         self._update_pomodoro_countdown()
         if not self._pomodoro_timer.isActive():
             self._pomodoro_timer.start()

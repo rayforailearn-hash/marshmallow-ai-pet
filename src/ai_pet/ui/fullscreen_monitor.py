@@ -20,10 +20,15 @@ from ai_pet.core.event_bus import EventBus, EventName, FullscreenChangedPayload
 logger = logging.getLogger(__name__)
 
 # Win32 QUERY_USER_NOTIFICATION_STATE values
-_QUNS_BUSY = 2
+# NOTE: Deliberately exclude QUNS_BUSY (2) because Windows 11 returns QUNS_BUSY for
+# Focus Assist / secondary-monitor windows / UWP states, which caused Marshmallow
+# to disappear unexpectedly during normal desktop work.
 _QUNS_RUNNING_D3D_FULL_SCREEN = 3
 _QUNS_PRESENTATION_MODE = 4
-_FULLSCREEN_QUNS = frozenset({_QUNS_BUSY, _QUNS_RUNNING_D3D_FULL_SCREEN, _QUNS_PRESENTATION_MODE})
+_FULLSCREEN_QUNS = frozenset({_QUNS_RUNNING_D3D_FULL_SCREEN, _QUNS_PRESENTATION_MODE})
+_GWL_STYLE = -16
+_WS_CAPTION = 0x00C00000
+_DWMWA_EXTENDED_FRAME_BOUNDS = 9
 
 _MONITOR_DEFAULTTONEAREST = 2
 _IGNORED_SHELL_CLASSES = frozenset(
@@ -82,13 +87,32 @@ def detect_windows_fullscreen() -> bool:
         if bool(user32.IsIconic(hwnd)):
             return False
 
+        # Ignore normal maximized framed windows (e.g. Chrome/VS Code/IDE with auto-hide taskbar)
+        style = int(user32.GetWindowLongW(hwnd, _GWL_STYLE))
+        if bool(user32.IsZoomed(hwnd)) and (style & _WS_CAPTION) == _WS_CAPTION:
+            return False
+
         class_buf = ctypes.create_unicode_buffer(256)
         user32.GetClassNameW(hwnd, class_buf, 256)
         if class_buf.value.strip().lower() in _IGNORED_SHELL_CLASSES:
             return False
 
         win_rect = wintypes.RECT()
-        if not user32.GetWindowRect(hwnd, ctypes.byref(win_rect)):
+        got_rect = False
+        try:
+            dwmapi = ctypes.windll.dwmapi
+            hr_dwm = int(
+                dwmapi.DwmGetWindowAttribute(
+                    hwnd,
+                    ctypes.c_uint(_DWMWA_EXTENDED_FRAME_BOUNDS),
+                    ctypes.byref(win_rect),
+                    ctypes.sizeof(win_rect),
+                )
+            )
+            got_rect = hr_dwm == 0
+        except Exception:
+            got_rect = False
+        if not got_rect and not user32.GetWindowRect(hwnd, ctypes.byref(win_rect)):
             return False
 
         hmon = user32.MonitorFromWindow(hwnd, _MONITOR_DEFAULTTONEAREST)

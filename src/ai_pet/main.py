@@ -533,8 +533,8 @@ def create_app_components(
 
     window.position_changed.connect(chat_bubble.reposition_near)
     window.position_changed.connect(todo_bubble.reposition_near)
-    chat_bubble.reposition_near(window.frameGeometry())
-    todo_bubble.reposition_near(window.frameGeometry())
+    chat_bubble.reposition_near(window.sprite_screen_rect())
+    todo_bubble.reposition_near(window.sprite_screen_rect())
 
     components = AppComponents(
         config=resolved_config,

@@ -49,6 +49,7 @@ class EventName(StrEnum):
     OPEN_CHAT_INPUT = "open_chat_input"
     OPEN_TODO_BUBBLE = "open_todo_bubble"
     RADIAL_MENU_OPENED = "radial_menu_opened"
+    RADIAL_MENU_CLOSED = "radial_menu_closed"
     OPEN_STATUS_PANEL = "open_status_panel"
     OPEN_SETTINGS = "open_settings"
     APP_QUIT_REQUESTED = "app_quit_requested"
@@ -643,6 +644,72 @@ class EventBus:
                     key,
                 )
         return None
+
+    def publish_sync(
+        self,
+        event_name: EventName | str,
+        payload: Any = None,
+    ) -> asyncio.Task[None] | None:
+        """Invoke sync subscribers immediately, and schedule any async subscribers on the loop.
+
+        Useful for UI coordination events (e.g., closing ChatBubble/TodoBubble synchronously
+        before RadialMenu opens and requests window activation).
+        """
+        key = _normalize_event_name(event_name)
+        handlers = list(self._subscribers.get(key, ()))
+        async_handlers: list[EventHandler] = []
+        for handler in handlers:
+            if inspect.iscoroutinefunction(handler):
+                async_handlers.append(handler)
+                continue
+            try:
+                result = handler(payload)
+                if inspect.isawaitable(result):
+                    if inspect.iscoroutine(result):
+                        result.close()
+                    logger.debug(
+                        "Skipping awaitable return from %r in publish_sync for %r",
+                        handler,
+                        key,
+                    )
+            except Exception:
+                logger.exception(
+                    "Exception in sync EventBus handler %r for event %r",
+                    handler,
+                    key,
+                )
+
+        if not async_handlers:
+            return None
+
+        running_loop: asyncio.AbstractEventLoop | None = None
+        try:
+            running_loop = asyncio.get_running_loop()
+        except RuntimeError:
+            if (
+                self._loop is not None
+                and not self._loop.is_closed()
+                and self._loop.is_running()
+            ):
+                running_loop = self._loop
+
+        if running_loop is None:
+            return None
+
+        async def _run_async() -> None:
+            for handler in async_handlers:
+                try:
+                    await handler(payload)
+                except Exception:
+                    logger.exception(
+                        "Exception in async EventBus handler %r for event %r",
+                        handler,
+                        key,
+                    )
+
+        task = running_loop.create_task(_run_async())
+        task.add_done_callback(_on_task_done)
+        return task
 
     def clear(self) -> None:
         """Remove all subscribers."""

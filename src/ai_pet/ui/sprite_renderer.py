@@ -549,6 +549,14 @@ class SpriteRenderer:
     def facing_right(self) -> bool:
         return self._facing_right
 
+    @property
+    def frame_index(self) -> int:
+        """Current 0-based animation frame index within the active state's frame list."""
+        state_data = self._states.get(self._current_state)
+        if state_data is None or not state_data.frames:
+            return 0
+        return self._frame_index % len(state_data.frames)
+
     def _resolve_sprite_state(self, state: str) -> str:
         normalized = str(state).strip().lower()
         mapped = FSM_TO_SPRITE_STATE.get(normalized, normalized)

@@ -173,6 +173,7 @@ class SoundManager(QObject):
         self._muted: bool = bool(getattr(sound_cfg, "muted", False))
         self._volume: float = max(0.0, min(1.0, float(getattr(sound_cfg, "volume", 0.7))))
         self._dnd_enabled: bool = False
+        self._pomodoro_active: bool = False
         self._last_pet_sound_at: float = float("-inf")
 
         if backend is not None:
@@ -184,6 +185,7 @@ class SoundManager(QObject):
         self._unsubscribers: list[Callable[[], None]] = [
             self._event_bus.subscribe(EventName.POMODORO_STARTED, self._on_pomodoro_started),
             self._event_bus.subscribe(EventName.POMODORO_COMPLETED, self._on_pomodoro_completed),
+            self._event_bus.subscribe(EventName.TODOS_UPDATED, self._on_todos_updated),
             self._event_bus.subscribe(EventName.ALERT, self._on_alert),
             self._event_bus.subscribe(EventName.PET_PETTED, self._on_pet_petted),
             self._event_bus.subscribe(EventName.FEED_PET, self._on_feed_pet),
@@ -290,10 +292,22 @@ class SoundManager(QObject):
     # ------------------------------------------------------------------
 
     def _on_pomodoro_started(self, _payload: Any) -> None:
+        self._pomodoro_active = True
         self.play("pomodoro_start")
 
     def _on_pomodoro_completed(self, _payload: Any) -> None:
+        self._pomodoro_active = False
         self.play("pomodoro_done")
+
+    def _on_todos_updated(self, payload: Any) -> None:
+        if not hasattr(payload, "items"):
+            return
+        items = getattr(payload, "items", ())
+        self._pomodoro_active = any(
+            getattr(item, "kind", "") == "pomodoro"
+            and getattr(item, "status", "") == "pending"
+            for item in items
+        )
 
     def _on_alert(self, payload: Any) -> None:
         if isinstance(payload, AlertPayload):
@@ -305,9 +319,13 @@ class SoundManager(QObject):
         # Deduplicate with POMODORO_COMPLETED (which emits both POMODORO_COMPLETED and ALERT(source="pomodoro"))
         if str(source).strip().lower() == "pomodoro":
             return
+        if self._pomodoro_active:
+            return
         self.play("reminder")
 
     def _on_pet_petted(self, _payload: Any) -> None:
+        if self._pomodoro_active:
+            return
         now = self._now_monotonic()
         if (now - self._last_pet_sound_at) < self._PET_COOLDOWN_S:
             return
@@ -315,6 +333,8 @@ class SoundManager(QObject):
             self._last_pet_sound_at = now
 
     def _on_feed_pet(self, _payload: Any) -> None:
+        if self._pomodoro_active:
+            return
         self.play("feed")
 
     def _on_level_up(self, _payload: Any) -> None:

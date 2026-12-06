@@ -613,16 +613,11 @@ async def test_pomodoro_studying_sprites_fsm_and_renderer(
         await fsm.tick(20.0, now=daytime)
         assert fsm.state == PetState.STUDYING
 
-        # Petting interrupts temporarily with HAPPY, then returns to STUDYING on expiry
+        # Petting and feeding are blocked during active Pomodoro focus (stays STUDYING)
         await bus.publish(EventName.PET_PETTED, PetPettedPayload(intensity=1.0))
-        assert fsm.state == PetState.HAPPY
-        await fsm.tick(4.0, now=daytime)
         assert fsm.state == PetState.STUDYING
 
-        # Feeding interrupts with EATING, then returns to STUDYING on expiry
         await bus.publish(EventName.FEED_PET, FeedPetPayload(snack="cookie"))
-        assert fsm.state == PetState.EATING
-        await fsm.tick(4.0, now=daytime)
         assert fsm.state == PetState.STUDYING
 
         # Dragging interrupts with DRAGGING, then returns to STUDYING on release

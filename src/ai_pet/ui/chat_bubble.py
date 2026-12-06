@@ -461,12 +461,14 @@ class ChatBubble(QWidget):
 
         self._language: str = normalize_language(getattr(config.pet, "language", "zh_TW"))
         self._current_emotion_key: str = "neutral"
+        self._radial_menu_open: bool = False
 
         # Subscribe to EventBus events
         self._unsubscribers: list[Callable[[], None]] = [
             self._event_bus.subscribe(EventName.OPEN_CHAT_INPUT, self._on_open_chat_input),
             self._event_bus.subscribe(EventName.RADIAL_MENU_OPENED, self._on_radial_menu_opened),
-            self._event_bus.subscribe(EventName.OPEN_TODO_BUBBLE, self._on_radial_menu_opened),
+            self._event_bus.subscribe(EventName.RADIAL_MENU_CLOSED, self._on_radial_menu_closed),
+            self._event_bus.subscribe(EventName.OPEN_TODO_BUBBLE, self._on_hide_requested),
             self._event_bus.subscribe(EventName.PET_CLICKED, self._on_pet_clicked),
             self._event_bus.subscribe(EventName.PET_DOUBLE_CLICKED, self._on_pet_double_clicked),
             self._event_bus.subscribe(EventName.SHOW_REPLY, self._on_show_reply),
@@ -888,9 +890,22 @@ class ChatBubble(QWidget):
     # ------------------------------------------------------------------
 
     def _on_open_chat_input(self, _payload: Any) -> None:
+        self._radial_menu_open = False
         self.open_input()
 
     def _on_radial_menu_opened(self, _payload: Any) -> None:
+        if self._cleaned_up:
+            return
+        self._radial_menu_open = True
+        self._auto_hide_timer.stop()
+        self._input_edit.clearFocus()
+        if self.isVisible():
+            self.hide()
+
+    def _on_radial_menu_closed(self, _payload: Any) -> None:
+        self._radial_menu_open = False
+
+    def _on_hide_requested(self, _payload: Any) -> None:
         if self._cleaned_up:
             return
         self._auto_hide_timer.stop()
@@ -898,12 +913,18 @@ class ChatBubble(QWidget):
             self.hide()
 
     def _on_pet_clicked(self, _payload: Any) -> None:
+        if self._radial_menu_open:
+            return
         self.open_input()
 
     def _on_pet_double_clicked(self, _payload: Any) -> None:
+        if self._radial_menu_open:
+            return
         self.open_input()
 
     def _on_show_reply(self, payload: Any) -> None:
+        if self._radial_menu_open:
+            return
         self.show_reply(payload)
 
     def _on_alert(self, payload: Any) -> None:

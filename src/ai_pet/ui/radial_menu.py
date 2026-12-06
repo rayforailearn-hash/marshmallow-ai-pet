@@ -353,6 +353,8 @@ class RadialMenu(QWidget):
 
         self._current_fsm_state: str = "idle"
         self._current_skin: str = str(getattr(config.pet, "skin", "storybook"))
+        self._pomodoro_active: bool = False
+        self._last_closed_at: float = float("-inf")
         self._anchor_pet_rect: QRect | None = None
 
         self._main_nodes: list[BubbleNode] = []
@@ -466,12 +468,14 @@ class RadialMenu(QWidget):
         *,
         current_state: str = "idle",
         current_skin: str | None = None,
+        pomodoro_active: bool = False,
     ) -> None:
         """Open the floating orbit bubble ring around `pet_rect` with corner anti-clipping."""
         if self._cleaned_up:
             return
         self._anchor_pet_rect = QRect(pet_rect)
         self._current_fsm_state = str(current_state or "idle").strip().lower()
+        self._pomodoro_active = bool(pomodoro_active) or (self._current_fsm_state == "studying")
         if current_skin is not None:
             self.set_skin(current_skin)
         self._active_group = None
@@ -492,13 +496,26 @@ class RadialMenu(QWidget):
         self.setFocus(Qt.FocusReason.PopupFocusReason)
         self.update()
 
+    def is_action_disabled(self, key: str) -> bool:
+        """Return True if `key` is temporarily locked (e.g., feeding during Pomodoro focus)."""
+        return self._pomodoro_active and key == "feed_pet"
+
+    def was_recently_closed(self, window_s: float = 0.25) -> bool:
+        """Return True if the menu was dismissed within the last `window_s` seconds."""
+        return (time.monotonic() - self._last_closed_at) <= max(0.0, float(window_s))
+
     def close_menu(self) -> None:
         """Close the radial menu and clear any active submenu state."""
+        was_visible = self.isVisible()
         self._anim_timer.stop()
         self._active_group = None
         self._sub_nodes.clear()
         self._hovered_key = None
+        if was_visible:
+            self._last_closed_at = time.monotonic()
         self.hide()
+        if was_visible and not self._cleaned_up:
+            self._event_bus.publish_sync(EventName.RADIAL_MENU_CLOSED, None)
 
     def _select_target_screen(self, point: QPoint) -> QScreen | None:
         return select_target_screen(point)
@@ -645,13 +662,39 @@ class RadialMenu(QWidget):
         """Dispatch the EventBus action for `key` (or toggle submenu if `key` is a group)."""
         if self._cleaned_up:
             return False
+        if self.is_action_disabled(key):
+            return False
         if key in SUBMENU_GROUPS:
             self.toggle_group(key)
             return True
 
-        default_pomo = max(1, int(getattr(self._config.assistant, "default_pomodoro_minutes", 25)))
-        dispatched = True
+        valid_actions = frozenset(
+            {
+                "open_chat_input",
+                "screenshot_qa",
+                "open_todo_bubble",
+                "start_pomodoro",
+                "feed_pet",
+                "nap_or_wake",
+                "open_status_panel",
+                "translate_clipboard",
+                "summarize_clipboard",
+                "system_stats",
+                "toggle_skin",
+                "toggle_dnd",
+                "open_settings",
+                "reset_position",
+                "quit",
+            }
+        )
+        if key not in valid_actions:
+            return False
 
+        # Close radial menu FIRST so RADIAL_MENU_CLOSED reaches ChatBubble/TodoBubble
+        # before the dispatched action opens any dialog or triggers an AI reply.
+        self.close_menu()
+
+        default_pomo = max(1, int(getattr(self._config.assistant, "default_pomodoro_minutes", 25)))
         if key == "open_chat_input":
             self._event_bus.emit_nowait(EventName.OPEN_CHAT_INPUT, None)
         elif key == "screenshot_qa":
@@ -712,12 +755,7 @@ class RadialMenu(QWidget):
             self._event_bus.emit_nowait(EventName.RESET_POSITION, None)
         elif key == "quit":
             self._event_bus.emit_nowait(EventName.APP_QUIT_REQUESTED, None)
-        else:
-            dispatched = False
-
-        if dispatched:
-            self.close_menu()
-        return dispatched
+        return True
 
     # ------------------------------------------------------------------
     # Animation tick & Painting
@@ -828,16 +866,18 @@ class RadialMenu(QWidget):
 
         # Draw main ring bubbles
         for node in self._main_nodes:
-            is_active_parent = (self._active_group == node.key)
-            is_hovered = (self._hovered_key == node.key)
+            disabled = self.is_action_disabled(node.key)
+            is_active_parent = (self._active_group == node.key) and not disabled
+            is_hovered = (self._hovered_key == node.key) and not disabled
             highlighted = is_active_parent or is_hovered
-            dimmed = (self._active_group is not None) and (not highlighted)
+            dimmed = disabled or ((self._active_group is not None) and (not highlighted))
 
             dx = node.center.x() - origin.x()
             dy = node.center.y() - origin.y()
             draw_pt = QPointF(origin.x() + dx * open_eased, origin.y() + dy * open_eased)
             scale = (1.10 if highlighted else 1.0) * (0.72 + 0.28 * min(1.0, self._open_progress))
-            opacity = (0.55 if dimmed else 1.0) * min(1.0, self._open_progress * 1.4)
+            base_opacity = 0.40 if disabled else (0.55 if dimmed else 1.0)
+            opacity = base_opacity * min(1.0, self._open_progress * 1.4)
 
             self._draw_bubble(
                 painter,
@@ -853,7 +893,8 @@ class RadialMenu(QWidget):
             parent_node = next((n for n in self._main_nodes if n.key == self._active_group), None)
             sub_origin = parent_node.center if parent_node is not None else origin
             for node in self._sub_nodes:
-                is_hovered = (self._hovered_key == node.key)
+                disabled = self.is_action_disabled(node.key)
+                is_hovered = (self._hovered_key == node.key) and not disabled
                 dx = node.center.x() - sub_origin.x()
                 dy = node.center.y() - sub_origin.y()
                 draw_pt = QPointF(sub_origin.x() + dx * sub_eased, sub_origin.y() + dy * sub_eased)
@@ -863,7 +904,7 @@ class RadialMenu(QWidget):
                     node,
                     draw_center=draw_pt,
                     scale=scale,
-                    opacity=sub_eased,
+                    opacity=(0.40 if disabled else 1.0) * sub_eased,
                     is_highlighted=is_hovered,
                 )
 
@@ -875,7 +916,7 @@ class RadialMenu(QWidget):
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
         hit = self._hit_test(event.position())
-        new_hover = hit.key if hit is not None else None
+        new_hover = hit.key if (hit is not None and not self.is_action_disabled(hit.key)) else None
         if new_hover != self._hovered_key:
             self._hovered_key = new_hover
             self.setCursor(

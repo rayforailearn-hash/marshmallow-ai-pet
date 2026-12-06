@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 import math
+import sys
 import time
 from typing import Any
 
-from PySide6.QtCore import QPoint, QRect, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QPoint, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QAction,
     QCloseEvent,
@@ -99,8 +100,16 @@ _MICRO_ANIM_DURATIONS_S: dict[str, float] = {
 }
 
 
-def _compute_micro_transform(action: str, progress: float, width: int, height: int) -> QTransform:
-    """Compute safe in-canvas QPainter transform anchored at bottom-center (feet)."""
+def _compute_micro_transform(
+    action: str,
+    progress: float,
+    width: int,
+    height: int,
+    *,
+    anchor_x: float | None = None,
+    anchor_y: float | None = None,
+) -> QTransform:
+    """Compute safe in-canvas QPainter transform anchored at sprite bottom-center (feet)."""
     p = max(0.0, min(1.0, progress))
     dx = 0.0
     dy = 0.0
@@ -156,8 +165,8 @@ def _compute_micro_transform(action: str, progress: float, width: int, height: i
         dy = -2.5 * max(0.0, math.sin(3.0 * math.pi * p))
         rot_deg = 2.5 * math.sin(3.0 * math.pi * p)
 
-    cx = width * 0.5
-    cy = float(height)
+    cx = anchor_x if anchor_x is not None else (width * 0.5)
+    cy = anchor_y if anchor_y is not None else float(height)
     transform = QTransform()
     transform.translate(cx + dx, cy + dy)
     if abs(rot_deg) > 1e-3:
@@ -173,6 +182,7 @@ class PetWindow(QWidget):
 
     position_changed = Signal(QRect)
 
+    _CANVAS_PAD_PX: int = 24
     _DRAG_THRESHOLD_PX: int = 5
     _RUB_MIN_STEP_PX: int = 4
     _RUB_WINDOW_S: float = 1.2
@@ -196,6 +206,7 @@ class PetWindow(QWidget):
         self._cleaned_up = False
         self._last_emitted_geometry: QRect | None = None
         self._current_fsm_state: str = "idle"
+        self._pomodoro_active: bool = False
 
         flags = Qt.WindowType.FramelessWindowHint | Qt.WindowType.Tool
         if config.pet.always_on_top:
@@ -207,7 +218,7 @@ class PetWindow(QWidget):
         self.setAcceptDrops(True)
         self.setWindowTitle(config.pet.name)
 
-        self.setFixedSize(self._renderer.frame_size())
+        self.setFixedSize(self._canvas_size())
 
         # Click-through vector particle overlay centered on PetWindow
         self._particle_overlay = ParticleOverlay(always_on_top=config.pet.always_on_top)
@@ -263,6 +274,9 @@ class PetWindow(QWidget):
             self._event_bus.subscribe(EventName.LANGUAGE_CHANGED, self._on_language_changed),
             self._event_bus.subscribe(EventName.SKIN_CHANGED, self._on_skin_changed),
             self._event_bus.subscribe(EventName.ACCESSORIES_UPDATED, self._on_accessories_updated),
+            self._event_bus.subscribe(EventName.POMODORO_STARTED, self._on_pomodoro_started),
+            self._event_bus.subscribe(EventName.POMODORO_COMPLETED, self._on_pomodoro_completed),
+            self._event_bus.subscribe(EventName.TODOS_UPDATED, self._on_todos_updated),
             self._event_bus.subscribe(EventName.OPEN_CHAT_INPUT, self._on_close_radial_menu),
             self._event_bus.subscribe(EventName.OPEN_TODO_BUBBLE, self._on_close_radial_menu),
         ]
@@ -317,6 +331,29 @@ class PetWindow(QWidget):
             self._update_window_mask()
             self.update()
 
+    def _canvas_padding(self) -> tuple[int, int]:
+        frame = self._renderer.frame_size()
+        pad_x = max(0, round(frame.width() * (self._CANVAS_PAD_PX / 128.0)))
+        pad_y = max(0, round(frame.height() * (self._CANVAS_PAD_PX / 128.0)))
+        return pad_x, pad_y
+
+    def _canvas_size(self) -> QSize:
+        frame = self._renderer.frame_size()
+        pad_x, pad_y = self._canvas_padding()
+        return QSize(frame.width() + pad_x * 2, frame.height() + pad_y * 2)
+
+    def sprite_local_rect(self) -> QRectF:
+        """Inner sprite rectangle inside the expanded PetWindow transparent canvas."""
+        frame = self._renderer.frame_size()
+        pad_x, pad_y = self._canvas_padding()
+        return QRectF(float(pad_x), float(pad_y), float(frame.width()), float(frame.height()))
+
+    def sprite_screen_rect(self) -> QRect:
+        """Global screen rectangle of Marshmallow's inner sprite for UI bubble/menu anchoring."""
+        frame = self._renderer.frame_size()
+        pad_x, pad_y = self._canvas_padding()
+        return QRect(self.pos() + QPoint(pad_x, pad_y), frame)
+
     def _rebuild_transformed_pixmap(self) -> None:
         if self._micro_transform is None and not self._active_accessories:
             self._transformed_pixmap = None
@@ -325,27 +362,73 @@ class PetWindow(QWidget):
         if base.isNull():
             self._transformed_pixmap = None
             return
+        pad_x, pad_y = self._canvas_padding()
+        sprite_rect = self.sprite_local_rect()
+        visual_state = self._renderer.current_state
+        facing_right = self._renderer.facing_right
+        frame_index = self._renderer.frame_index
+
         rendered = QPixmap(self.size())
         rendered.fill(Qt.GlobalColor.transparent)
         painter = QPainter(rendered)
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        if self._micro_transform is not None:
-            painter.setTransform(self._micro_transform)
-        painter.drawPixmap(0, 0, base)
+
+        # 1. Behind layer (warm stardust halo & fluffy cloud cushion stay grounded under paws)
         if self._active_accessories:
             draw_accessories(
                 painter,
-                QRectF(0.0, 0.0, float(self.width()), float(self.height())),
+                sprite_rect,
                 self._active_accessories,
-                visual_state=self._renderer.current_state,
-                facing_right=self._renderer.facing_right,
+                visual_state=visual_state,
+                facing_right=facing_right,
                 skin=self._current_skin,
+                frame_index=frame_index,
+                layer="behind",
             )
+
+        # 2. Sprite frame + head PNG accessories locked together under active micro-transform
+        painter.save()
+        if self._micro_transform is not None:
+            painter.setTransform(self._micro_transform)
+        painter.drawPixmap(pad_x, pad_y, base)
+        if self._active_accessories:
+            draw_accessories(
+                painter,
+                sprite_rect,
+                self._active_accessories,
+                visual_state=visual_state,
+                facing_right=facing_right,
+                skin=self._current_skin,
+                frame_index=frame_index,
+                layer="head",
+            )
+        painter.restore()
+
+        # 3. Companion floating props hovering beside Marshmallow in outer canvas margin
+        if self._active_accessories:
+            draw_accessories(
+                painter,
+                sprite_rect,
+                self._active_accessories,
+                visual_state=visual_state,
+                facing_right=facing_right,
+                skin=self._current_skin,
+                frame_index=frame_index,
+                layer="companion",
+            )
+
         painter.end()
         self._transformed_pixmap = rendered
 
     def _update_window_mask(self) -> None:
+        # On Windows, WA_TranslucentBackground uses a WS_EX_LAYERED per-pixel alpha surface
+        # whose alpha == 0 pixels are natively click-through. Calling SetWindowRgn via
+        # QWidget.setMask() at 12-30 FPS collides with DWM UpdateLayeredWindow (especially on
+        # soft-alpha flocked_3d sprites), clipping fuzzy fur edges and causing intermittent
+        # surface disappearance.
+        if sys.platform == "win32" and self.testAttribute(Qt.WidgetAttribute.WA_TranslucentBackground):
+            return
         pixmap = (
             self._transformed_pixmap
             if self._transformed_pixmap is not None
@@ -398,7 +481,15 @@ class PetWindow(QWidget):
         self._micro_elapsed_s = 0.0
         self._micro_duration_s = duration
         self._micro_last_tick_at = time.monotonic()
-        self._micro_transform = _compute_micro_transform(key, 0.0, self.width(), self.height())
+        sprite_rect = self.sprite_local_rect()
+        self._micro_transform = _compute_micro_transform(
+            key,
+            0.0,
+            int(sprite_rect.width()),
+            int(sprite_rect.height()),
+            anchor_x=sprite_rect.center().x(),
+            anchor_y=sprite_rect.bottom(),
+        )
         self._rebuild_transformed_pixmap()
         self._update_window_mask()
         self.update()
@@ -406,7 +497,7 @@ class PetWindow(QWidget):
         if not self._micro_anim_timer.isActive():
             self._micro_anim_timer.start()
 
-        self._particle_overlay.follow_rect(self.frameGeometry())
+        self._particle_overlay.follow_rect(self.sprite_screen_rect())
         self._particle_overlay.spawn(key)
         return True
 
@@ -426,11 +517,14 @@ class PetWindow(QWidget):
             return
 
         progress = self._micro_elapsed_s / max(0.01, self._micro_duration_s)
+        sprite_rect = self.sprite_local_rect()
         self._micro_transform = _compute_micro_transform(
             self._micro_action,
             progress,
-            self.width(),
-            self.height(),
+            int(sprite_rect.width()),
+            int(sprite_rect.height()),
+            anchor_x=sprite_rect.center().x(),
+            anchor_y=sprite_rect.bottom(),
         )
         self._rebuild_transformed_pixmap()
         self._update_window_mask()
@@ -479,7 +573,7 @@ class PetWindow(QWidget):
     def _emit_position_changed(self, *, force: bool = False) -> None:
         if self._cleaned_up:
             return
-        rect = self.frameGeometry()
+        rect = self.sprite_screen_rect()
         self._particle_overlay.follow_rect(rect)
         if force or self._last_emitted_geometry != rect:
             self._last_emitted_geometry = QRect(rect)
@@ -581,6 +675,8 @@ class PetWindow(QWidget):
             action = QAction(label, menu)
             action.setObjectName(key)
             action.setData(key)
+            if key == "feed_pet" and self._is_focus_locked():
+                action.setEnabled(False)
             action.triggered.connect(
                 lambda _checked=False, ev=event_name, pl=payload: self._event_bus.emit_nowait(
                     ev, pl
@@ -591,21 +687,38 @@ class PetWindow(QWidget):
         self._context_menu = menu
         return menu
 
+    def _is_focus_locked(self) -> bool:
+        """Return True while an active Pomodoro session locks petting/feeding."""
+        return self._pomodoro_active or self._current_fsm_state == "studying"
+
+    def _reset_petting_tracker(self) -> None:
+        self._last_hover_x = None
+        self._last_hover_dir = 0
+        self._rub_reversals = 0
+        self._rub_distance = 0
+        self._rub_window_start = 0.0
+
     def _open_context_menu(self, global_pos: QPoint) -> None:
         del global_pos
         if self._cleaned_up:
             return
+        self._reset_petting_tracker()
         if self._radial_menu.isVisible():
             self._radial_menu.close_menu()
             return
-        self._event_bus.emit_nowait(EventName.RADIAL_MENU_OPENED, None)
+        # Synchronously close ChatBubble / TodoBubble BEFORE opening and activating RadialMenu
+        self._event_bus.publish_sync(EventName.RADIAL_MENU_OPENED, None)
         self._radial_menu.open_around(
-            self.frameGeometry(),
+            self.sprite_screen_rect(),
             current_state=self._current_fsm_state,
             current_skin=self._current_skin,
+            pomodoro_active=self._is_focus_locked(),
         )
 
     def _track_petting(self, local_x: int) -> None:
+        if self._is_focus_locked() or self._radial_menu.isVisible():
+            self._reset_petting_tracker()
+            return
         now = time.monotonic()
         if self._last_hover_x is None:
             self._last_hover_x = local_x
@@ -717,9 +830,28 @@ class PetWindow(QWidget):
         self.trigger_micro_animation(action)
 
     def _on_feed_pet(self, _payload: Any) -> None:
-        if self._cleaned_up:
+        if self._cleaned_up or self._is_focus_locked():
             return
         self.trigger_micro_animation("eat")
+
+    def _on_pomodoro_started(self, _payload: Any) -> None:
+        self._pomodoro_active = True
+        self._reset_petting_tracker()
+
+    def _on_pomodoro_completed(self, _payload: Any) -> None:
+        self._pomodoro_active = False
+
+    def _on_todos_updated(self, payload: Any) -> None:
+        if not hasattr(payload, "items"):
+            return
+        items = getattr(payload, "items", ())
+        self._pomodoro_active = any(
+            getattr(item, "kind", "") == "pomodoro"
+            and getattr(item, "status", "") == "pending"
+            for item in items
+        )
+        if self._pomodoro_active:
+            self._reset_petting_tracker()
 
     def _on_language_changed(self, payload: Any) -> None:
         if self._cleaned_up:
@@ -732,7 +864,7 @@ class PetWindow(QWidget):
         """Resize/re-mask/repaint after `SpriteRenderer.reload_sprites()` switches skins."""
         if self._cleaned_up:
             return
-        new_size = self._renderer.frame_size()
+        new_size = self._canvas_size()
         if new_size != self.size():
             self.setFixedSize(new_size)
         self._sync_anim_timer()
@@ -785,20 +917,27 @@ class PetWindow(QWidget):
         painter.fillRect(self.rect(), Qt.GlobalColor.transparent)
         painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
 
-        pixmap = (
-            self._transformed_pixmap
-            if self._transformed_pixmap is not None
-            else self._renderer.current_pixmap()
-        )
-        if not pixmap.isNull():
-            painter.drawPixmap(0, 0, pixmap)
+        if self._transformed_pixmap is not None:
+            if not self._transformed_pixmap.isNull():
+                painter.drawPixmap(0, 0, self._transformed_pixmap)
+        else:
+            pixmap = self._renderer.current_pixmap()
+            if not pixmap.isNull():
+                pad_x, pad_y = self._canvas_padding()
+                painter.drawPixmap(pad_x, pad_y, pixmap)
         painter.end()
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
+            dismissed_radial = False
+            if self._radial_menu.isVisible():
+                self._radial_menu.close_menu()
+                dismissed_radial = True
+            elif self._radial_menu.was_recently_closed():
+                dismissed_radial = True
             self._left_pressed = True
             self._is_dragging = False
-            self._suppress_next_release_click = False
+            self._suppress_next_release_click = dismissed_radial
             global_pt = event.globalPosition().toPoint()
             self._press_global_pos = global_pt
             self._drag_offset = global_pt - self.pos()

@@ -141,22 +141,51 @@ class Scheduler:
         """Whether Do-Not-Disturb mode is currently muting alerts."""
         return self._dnd_enabled
 
+    def is_pomodoro_active(self) -> bool:
+        """Return True if at least one pending Pomodoro timer is currently running."""
+        return any(
+            record.kind == "pomodoro" and record.status == "pending"
+            for record in self._todo_repo.list_all()
+        )
+
     async def check_due_reminders(
         self,
         now: datetime | None = None,
     ) -> list[TodoReminderRecord]:
-        """Process due pending reminders/pomodoros and publish notification events."""
+        """Process due pending reminders/pomodoros and publish notification events.
+
+        While a non-due Pomodoro is active, non-pomodoro due reminders are deferred
+        (kept pending in SQLite) and delivered immediately once the Pomodoro finishes.
+        """
         due_items = self._todo_repo.list_due_reminders(now=now)
         if not due_items:
             return []
 
+        due_pomodoros = [item for item in due_items if item.kind == "pomodoro"]
+        due_others = [item for item in due_items if item.kind != "pomodoro"]
+        due_pomo_ids = {item.id for item in due_pomodoros}
+
+        has_remaining_active_pomodoro = any(
+            record.kind == "pomodoro"
+            and record.status == "pending"
+            and record.id not in due_pomo_ids
+            for record in self._todo_repo.list_all()
+        )
+
+        items_to_process = due_pomodoros if has_remaining_active_pomodoro else [*due_pomodoros, *due_others]
+        if not items_to_process:
+            return []
+
         completed: list[TodoReminderRecord] = []
-        for item in due_items:
+        completed_pomodoros: list[TodoReminderRecord] = []
+        completed_others: list[TodoReminderRecord] = []
+
+        for item in items_to_process:
             updated = self._todo_repo.mark_done(item.id)
             record = updated if updated is not None else item
             completed.append(record)
-
             if record.kind == "pomodoro":
+                completed_pomodoros.append(record)
                 if record.due_at is not None:
                     elapsed_min = elapsed_seconds(record.created_at, record.due_at) / 60.0
                     duration_minutes = max(1, round(elapsed_min))
@@ -171,27 +200,63 @@ class Scheduler:
                         duration_minutes=duration_minutes,
                     ),
                 )
-                if not self._dnd_enabled:
-                    pet_name = getattr(self._nurturing_engine.profile, "name", "棉花糖")
-                    await self._event_bus.publish(
-                        EventName.ALERT,
-                        AlertPayload(
-                            title="番茄鐘完成！",
-                            message=f"「{record.title}」專注時間到囉，{pet_name}陪你休息一下！",
-                            source="pomodoro",
-                            duration_s=30.0,
-                            todo_id=record.id,
-                            item_kind=record.kind,
-                            snoozable=(record.kind == "reminder"),
-                        ),
-                    )
             else:
-                if not self._dnd_enabled:
-                    pet_name = getattr(self._nurturing_engine.profile, "name", "棉花糖")
+                completed_others.append(record)
+
+        if not self._dnd_enabled:
+            pet_name = getattr(self._nurturing_engine.profile, "name", "棉花糖")
+            for record in completed_pomodoros:
+                await self._event_bus.publish(
+                    EventName.ALERT,
+                    AlertPayload(
+                        title="番茄鐘完成！" if self._language != "en" else "Pomodoro Complete!",
+                        message=(
+                            f'"{record.title}" focus session is done—{pet_name} is ready for a break with you!'
+                            if self._language == "en"
+                            else f"「{record.title}」專注時間到囉，{pet_name}陪你休息一下！"
+                        ),
+                        source="pomodoro",
+                        duration_s=30.0,
+                        todo_id=record.id,
+                        item_kind=record.kind,
+                        snoozable=False,
+                    ),
+                )
+            if completed_pomodoros and completed_others:
+                pomo_titles = "、".join(f"「{r.title}」" for r in completed_pomodoros)
+                en_pomo_titles = ", ".join(f'"{r.title}"' for r in completed_pomodoros)
+                reminder_lines = "\n".join(f"• {r.title}" for r in completed_others)
+                primary = completed_others[0]
+                await self._event_bus.publish(
+                    EventName.ALERT,
+                    AlertPayload(
+                        title=(
+                            "Pomodoro Done + Due Reminders!"
+                            if self._language == "en"
+                            else "番茄鐘完成＋待辦提醒！"
+                        ),
+                        message=(
+                            f"{en_pomo_titles} finished! Deferred reminders now due:\n{reminder_lines}"
+                            if self._language == "en"
+                            else f"{pomo_titles}專注結束囉！以下是剛剛暫緩的到期提醒：\n{reminder_lines}"
+                        ),
+                        source="reminder",
+                        duration_s=30.0,
+                        todo_id=primary.id,
+                        item_kind=primary.kind,
+                        snoozable=(primary.kind == "reminder"),
+                    ),
+                )
+            else:
+                for record in completed_others:
                     await self._event_bus.publish(
                         EventName.ALERT,
                         AlertPayload(
-                            title=f"{pet_name}提醒時間到！",
+                            title=(
+                                f"{pet_name} Reminder!"
+                                if self._language == "en"
+                                else f"{pet_name}提醒時間到！"
+                            ),
                             message=record.title,
                             source="reminder",
                             duration_s=30.0,
@@ -246,7 +311,9 @@ class Scheduler:
 
         if not emit_alert or not is_high:
             return snapshot
-        if self._dnd_enabled or (require_sustained and self._in_quiet_hours(ref_now)):
+        if self._dnd_enabled or self.is_pomodoro_active() or (require_sustained and self._in_quiet_hours(ref_now)):
+            if self.is_pomodoro_active():
+                self._high_load_streak = 0
             return snapshot
         if require_sustained and self._high_load_streak < 2:
             return snapshot
@@ -278,7 +345,7 @@ class Scheduler:
         if not self._proactive_care_enabled or self._sit_reminder_minutes <= 0:
             return False
         ref_now = now if now is not None else self._now_provider()
-        if self._dnd_enabled or self._in_quiet_hours(ref_now):
+        if self._dnd_enabled or self.is_pomodoro_active() or self._in_quiet_hours(ref_now):
             return False
         elapsed_min = elapsed_seconds(self._last_sit_care_at, ref_now) / 60.0
         if elapsed_min < self._sit_reminder_minutes:
@@ -388,17 +455,28 @@ class Scheduler:
                 return
             existing = self._todo_repo.get(payload.todo_id)
             was_pending = existing is not None and existing.status == "pending"
+            was_pending_pomodoro = was_pending and existing is not None and existing.kind == "pomodoro"
             updated = self._todo_repo.mark_done(payload.todo_id)
             await self.emit_todos()
             if was_pending and updated is not None:
                 await self._nurturing_engine.record_todo_completed(title=updated.title)
+            if was_pending_pomodoro and not self.is_pomodoro_active():
+                await self.check_due_reminders()
 
         async def _on_delete_todo(payload: Any) -> None:
             if not isinstance(payload, TodoActionPayload):
                 logger.warning("Ignoring invalid DELETE_TODO payload: %r", payload)
                 return
+            existing = self._todo_repo.get(payload.todo_id)
+            was_pending_pomodoro = (
+                existing is not None
+                and existing.status == "pending"
+                and existing.kind == "pomodoro"
+            )
             self._todo_repo.delete(payload.todo_id)
             await self.emit_todos()
+            if was_pending_pomodoro and not self.is_pomodoro_active():
+                await self.check_due_reminders()
 
         async def _on_snooze_todo(payload: Any) -> None:
             if not isinstance(payload, SnoozeTodoPayload):

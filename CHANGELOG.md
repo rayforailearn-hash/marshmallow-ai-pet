@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-06
+
+### Added
+- **Option D Hybrid Accessory & Companion Wardrobe**: Upgraded the 5-item wardrobe (`assets/accessories/{storybook,flocked_3d}/` + `ui/accessory_overlay.py`) to skin-matched transparent PNG art and layered Z-order rendering (`behind` → `sprite + head` → `companion`) on an expanded `176×176` single-surface transparent `PetWindow` canvas (`sprite_screen_rect()` keeps bubbles, radial menu, and particles anchored to the inner `128×128` pet):
+  - **Warm Stardust Halo (`✨`)** & **Fluffy Cloud Cushion (`☁️`)** rendered behind Marshmallow (cushion auto-hides during `walk` so Marshmallow trots naturally without sliding).
+  - **Mini Crown (`👑`)** & **Clover Clip (`🍀`)** skin-matched PNGs locked to pixel-measured per-frame head offsets across all 10 states (`SpriteRenderer.frame_index`), with crown gracefully hidden during `sleeping`.
+  - **Floating Music Notes (`🎵`)** hovering cleanly beside Marshmallow without overlapping `Zzz`/`!`/`?` indicators.
+  - **Seamless Legacy Save Migration**: `NurturingEngine.parse_accessories_json` automatically migrates v0.4.0–v0.4.2 saved IDs (`glasses → stardust_halo`, `headphones → music_notes`, `scarf → cloud_cushion`).
+
+### Fixed
+- **Radial Menu Auto-Closes Chat Bubble & Prevents Click-Through**: Added `EventBus.publish_sync` + `RADIAL_MENU_CLOSED` so right-clicking synchronously hides `ChatBubble`/`TodoBubble` before `RadialMenu` activates, suppresses background replies and petting while the wheel is open, and prevents left-clicking Marshmallow to dismiss the wheel from accidentally reopening `ChatBubble`.
+- **Strict Pomodoro Focus Mode**: During an active Pomodoro session, hovering/petting, feeding, radial `feed_pet`, `StatusPanel` pet/feed buttons, pet/feed/reminder sounds, system-health alerts, and sit reminders are locked/muted; due todos/reminders are deferred in SQLite and fire immediately once the Pomodoro finishes (or is manually completed/deleted).
+- **3D Flocked Skin Intermittent Disappearance on Windows**: Skipped high-frequency `QWidget.setMask()` (`SetWindowRgn`) calls on Windows `WA_TranslucentBackground` layered windows (preventing DWM surface drops on soft-alpha `flocked_3d` frames) and tightened `FullscreenMonitor` (`detect_windows_fullscreen`) to ignore Windows 11 `QUNS_BUSY` and standard maximized framed windows.
+
 ## [0.4.2] - 2026-12-06
 
 ### Fixed

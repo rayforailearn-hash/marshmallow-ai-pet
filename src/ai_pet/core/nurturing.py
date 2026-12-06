@@ -66,18 +66,18 @@ class AccessorySpec:
 
 ACCESSORY_CATALOG: tuple[AccessorySpec, ...] = (
     AccessorySpec(
-        id="glasses",
-        slot="eyes",
-        name_zh="👓 圓框眼鏡",
-        name_en="👓 Round Glasses",
+        id="stardust_halo",
+        slot="aura",
+        name_zh="✨ 暖光星塵光環",
+        name_en="✨ Warm Stardust Halo",
         unlock_hint_zh="Lv.2 或 學者 ≥ 3 解鎖",
         unlock_hint_en="Unlock at Lv.2 or Scholar ≥ 3",
     ),
     AccessorySpec(
-        id="headphones",
-        slot="ears",
-        name_zh="🎧 奶油耳機",
-        name_en="🎧 Cream Headphones",
+        id="music_notes",
+        slot="companion",
+        name_zh="🎵 漂浮小音符",
+        name_en="🎵 Floating Music Notes",
         unlock_hint_zh="Lv.3 或 極客 ≥ 3 解鎖",
         unlock_hint_en="Unlock at Lv.3 or Coder ≥ 3",
     ),
@@ -90,10 +90,10 @@ ACCESSORY_CATALOG: tuple[AccessorySpec, ...] = (
         unlock_hint_en="Unlock at 3d Streak or Affinity ≥ 15",
     ),
     AccessorySpec(
-        id="scarf",
-        slot="neck",
-        name_zh="🧣 溫暖小圍巾",
-        name_en="🧣 Cozy Scarf",
+        id="cloud_cushion",
+        slot="base",
+        name_zh="☁️ 軟綿雲朵坐墊",
+        name_en="☁️ Fluffy Cloud Cushion",
         unlock_hint_zh="Lv.4 或 效率控 ≥ 3 解鎖",
         unlock_hint_en="Unlock at Lv.4 or Organizer ≥ 3",
     ),
@@ -109,6 +109,19 @@ ACCESSORY_CATALOG: tuple[AccessorySpec, ...] = (
 
 _ACCESSORY_BY_ID: dict[str, AccessorySpec] = {spec.id: spec for spec in ACCESSORY_CATALOG}
 
+# Backward-compatible migration map for v0.4.0-v0.4.2 saved accessory IDs
+LEGACY_ACCESSORY_ALIASES: dict[str, str] = {
+    "glasses": "stardust_halo",
+    "headphones": "music_notes",
+    "scarf": "cloud_cushion",
+}
+
+
+def normalize_accessory_id(accessory_id: str) -> str:
+    """Normalize an accessory ID, transparently migrating legacy v0.4.0-v0.4.2 IDs."""
+    key = str(accessory_id).strip().lower()
+    return LEGACY_ACCESSORY_ALIASES.get(key, key)
+
 
 def is_accessory_unlocked(
     accessory_id: str,
@@ -117,16 +130,17 @@ def is_accessory_unlocked(
     streak_days: int = 0,
 ) -> bool:
     """Check whether `accessory_id` has met its progression unlock condition."""
+    key = normalize_accessory_id(accessory_id)
     level = max(1, int(profile.level))
-    if accessory_id == "glasses":
+    if key == "stardust_halo":
         return level >= 2 or profile.trait_scholar >= 3
-    if accessory_id == "headphones":
+    if key == "music_notes":
         return level >= 3 or profile.trait_coder >= 3
-    if accessory_id == "clover":
+    if key == "clover":
         return streak_days >= 3 or profile.affinity >= 15
-    if accessory_id == "scarf":
+    if key == "cloud_cushion":
         return level >= 4 or profile.trait_organizer >= 3
-    if accessory_id == "crown":
+    if key == "crown":
         return level >= 5 or profile.affinity >= 50
     return False
 
@@ -146,7 +160,7 @@ def parse_accessories_json(raw: str | None) -> list[str]:
     used_slots: set[str] = set()
     result: list[str] = []
     for entry in parsed:
-        acc_id = str(entry).strip().lower()
+        acc_id = normalize_accessory_id(str(entry))
         spec = _ACCESSORY_BY_ID.get(acc_id)
         if spec is None or acc_id in seen_ids or spec.slot in used_slots:
             continue
@@ -274,6 +288,17 @@ class NurturingEngine:
             if saved_claim:
                 self._claimed_quest_dates.add(saved_claim.strip())
         self._language: str = "zh_TW"
+        self._pomodoro_active: bool = False
+
+    @property
+    def pomodoro_active(self) -> bool:
+        """Whether an active Pomodoro focus session currently locks petting/feeding."""
+        return self._pomodoro_active
+
+    def set_pomodoro_active(self, active: bool) -> bool:
+        """Enable or disable Pomodoro focus lock on petting/feeding interactions."""
+        self._pomodoro_active = bool(active)
+        return self._pomodoro_active
 
     def set_language(self, language: str) -> str:
         """Switch built-in petting/feeding bubble replies between `'zh_TW'` and `'en'`."""
@@ -503,6 +528,9 @@ class NurturingEngine:
         now: datetime | None = None,
     ) -> tuple[bool, PetProfile]:
         """Pet the Shiba (3-minute cooldown). Ready -> mood +8, xp +5, affinity +2."""
+        if self._pomodoro_active:
+            logger.debug("Ignoring pet() while Pomodoro focus mode is active")
+            return False, self._profile
         ref_now = now if now is not None else _now()
         if (
             self._last_pet_at is not None
@@ -575,6 +603,9 @@ class NurturingEngine:
         now: datetime | None = None,
     ) -> tuple[bool, PetProfile]:
         """Feed the pet a snack (30-minute cooldown). Ready -> energy +25, mood +10, xp +5, affinity +3."""
+        if self._pomodoro_active:
+            logger.debug("Ignoring feed() while Pomodoro focus mode is active")
+            return False, self._profile
         ref_now = now if now is not None else _now()
         if (
             self._last_feed_at is not None
@@ -835,7 +866,7 @@ class NurturingEngine:
         today: date | None = None,
     ) -> tuple[bool, AccessoriesUpdatedPayload]:
         """Equip or unequip an unlocked accessory, replacing any item in the same slot."""
-        key = str(accessory_id).strip().lower()
+        key = normalize_accessory_id(accessory_id)
         spec = _ACCESSORY_BY_ID.get(key)
         if spec is None:
             return False, self.compute_accessories(today=today)
@@ -1005,7 +1036,11 @@ class NurturingEngine:
             snack = payload.snack if isinstance(payload, FeedPetPayload) else "cookie"
             await self.feed(snack=snack)
 
+        async def _on_pomodoro_started(_payload: Any) -> None:
+            self._pomodoro_active = True
+
         async def _on_pomodoro_completed(payload: Any) -> None:
+            self._pomodoro_active = False
             if isinstance(payload, PomodoroPayload):
                 duration = payload.duration_minutes
                 title = payload.title
@@ -1031,6 +1066,16 @@ class NurturingEngine:
                     action="cheer",
                     xp_delta=xp_delta,
                 ),
+            )
+
+        def _on_todos_updated(payload: Any) -> None:
+            if not hasattr(payload, "items"):
+                return
+            items = getattr(payload, "items", ())
+            self._pomodoro_active = any(
+                getattr(item, "kind", "") == "pomodoro"
+                and getattr(item, "status", "") == "pending"
+                for item in items
             )
 
         async def _on_open_status_panel(_payload: Any) -> None:
@@ -1061,7 +1106,9 @@ class NurturingEngine:
         return [
             self._event_bus.subscribe(EventName.PET_PETTED, _on_pet_petted),
             self._event_bus.subscribe(EventName.FEED_PET, _on_feed_pet),
+            self._event_bus.subscribe(EventName.POMODORO_STARTED, _on_pomodoro_started),
             self._event_bus.subscribe(EventName.POMODORO_COMPLETED, _on_pomodoro_completed),
+            self._event_bus.subscribe(EventName.TODOS_UPDATED, _on_todos_updated),
             self._event_bus.subscribe(EventName.OPEN_STATUS_PANEL, _on_open_status_panel),
             self._event_bus.subscribe(EventName.TOGGLE_ACCESSORY, _on_toggle_accessory),
             self._event_bus.subscribe(
@@ -1074,10 +1121,12 @@ class NurturingEngine:
 __all__ = [
     "ACCESSORY_CATALOG",
     "AccessorySpec",
+    "LEGACY_ACCESSORY_ALIASES",
     "NurturingEngine",
     "compute_milestones",
     "elapsed_seconds",
     "is_accessory_unlocked",
+    "normalize_accessory_id",
     "parse_accessories_json",
     "xp_for_next_level",
 ]
