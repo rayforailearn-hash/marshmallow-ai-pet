@@ -167,6 +167,29 @@ def test_draw_accessories_renders_visible_pixels_across_skins_and_poses(qapp: QA
     painter.end()
     assert not sleep_pm.isNull()
 
+    # Built-in-glasses states automatically skip vector glasses so lenses never double up
+    for skin, state in (("storybook", "working"), ("storybook", "studying"), ("flocked_3d", "studying")):
+        pm = QPixmap(128, 128)
+        pm.fill(Qt.GlobalColor.transparent)
+        p = QPainter(pm)
+        draw_accessories(
+            p,
+            QRectF(0.0, 0.0, 128.0, 128.0),
+            ("glasses",),
+            visual_state=state,
+            facing_right=True,
+            skin=skin,
+        )
+        p.end()
+        img = pm.toImage()
+        opaque = sum(
+            1
+            for y in range(0, 128, 2)
+            for x in range(0, 128, 2)
+            if img.pixelColor(x, y).alpha() > 0
+        )
+        assert opaque == 0, f"Expected vector glasses suppressed for built-in glasses state {skin}/{state}"
+
 
 @pytest.mark.asyncio
 async def test_pet_window_receives_accessories_and_preserves_after_micro_anim(

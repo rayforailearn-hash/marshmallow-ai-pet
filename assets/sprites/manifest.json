@@ -25,8 +25,12 @@
     "walk": {
       "frames": [
         "walk/frame_01.png",
+        "walk/frame_01.png",
+        "walk/frame_02.png",
         "walk/frame_02.png",
         "walk/frame_03.png",
+        "walk/frame_03.png",
+        "walk/frame_04.png",
         "walk/frame_04.png"
       ],
       "fps": 12,

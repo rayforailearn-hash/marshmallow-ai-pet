@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-06
+
+### Fixed
+- **Per-Skin, Per-State Accessory Alignment & Natural Blending**: Re-calibrated `src/ai_pet/ui/accessory_overlay.py` using pixel-measured eye, ear, crown, and neck landmarks across all 10 animation states for both **Storybook** and **3D Flocked** skins. Added 3/4-perspective foreshortening, head-tilt tracking (including tilted `thinking`, front-facing `alert`, and curled `sleeping`), soft fur contact shadows, refined slim eyewear rims that keep eyes clear, and automatic suppression of vector glasses on states with built-in glasses (`studying`, `storybook/working`).
+- **Natural Alternating-Stride Walking Animation**: Replaced the static bobbing walk frames for both **Storybook** (`assets/sprites/walk/`) and **3D Flocked** (`assets/sprites_flocked/walk/`) skins with genuine 4-frame alternating-paw trotting cycles played smoothly on twos (`12 FPS`, 6 pose changes/sec) with head-level stabilization and zero green fringe.
+
 ## [0.4.0] - 2026-12-06
 
 ### Added
