@@ -94,6 +94,12 @@ class EventName(StrEnum):
     REQUEST_SCREENSHOT = "request_screenshot"
     SCREENSHOT_CAPTURED = "screenshot_captured"
 
+    # v0.4 Accessory Wardrobe & Daily Companion Quests
+    TOGGLE_ACCESSORY = "toggle_accessory"
+    ACCESSORIES_UPDATED = "accessories_updated"
+    DAILY_QUESTS_UPDATED = "daily_quests_updated"
+    CLAIM_DAILY_QUEST_REWARD = "claim_daily_quest_reward"
+
 
 @dataclass(frozen=True, slots=True)
 class StateChangedPayload:
@@ -428,6 +434,58 @@ class ScreenshotCapturedPayload:
     prompt: str = ""
 
 
+@dataclass(frozen=True, slots=True)
+class ToggleAccessoryPayload:
+    """Payload requesting toggling an accessory in Marshmallow's wardrobe."""
+
+    accessory_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class AccessoryItemView:
+    """UI-facing immutable snapshot of an accessory in Marshmallow's wardrobe."""
+
+    id: str
+    slot: str
+    name_zh: str
+    name_en: str
+    unlock_hint_zh: str
+    unlock_hint_en: str
+    unlocked: bool = False
+    equipped: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class AccessoriesUpdatedPayload:
+    """Payload carrying full wardrobe catalog state and active equipped accessory IDs."""
+
+    items: tuple[AccessoryItemView, ...] = ()
+    active_ids: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class DailyQuestItemView:
+    """UI-facing immutable snapshot of one daily companion quest."""
+
+    quest_id: str
+    title_zh: str
+    title_en: str
+    progress: int = 0
+    target: int = 1
+    completed: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class DailyQuestsPayload:
+    """Payload carrying today's 3 daily companion quests and bonus claim state."""
+
+    date_str: str = ""
+    items: tuple[DailyQuestItemView, ...] = ()
+    all_completed: bool = False
+    reward_claimed: bool = False
+    reward_xp: int = 30
+
+
 def _normalize_event_name(event_name: EventName | str) -> str:
     if isinstance(event_name, EventName):
         return event_name.value
@@ -574,9 +632,13 @@ class EventBus:
 
 
 __all__ = [
+    "AccessoriesUpdatedPayload",
+    "AccessoryItemView",
     "AddMemoryPayload",
     "AlertPayload",
     "CreateTodoPayload",
+    "DailyQuestItemView",
+    "DailyQuestsPayload",
     "DailySummaryPayload",
     "DeleteMemoryPayload",
     "DndChangedPayload",
@@ -610,6 +672,7 @@ __all__ = [
     "TodoActionPayload",
     "TodoItemView",
     "TodosUpdatedPayload",
+    "ToggleAccessoryPayload",
     "TogglePayload",
     "UpdateMemoryPayload",
     "UserMessagePayload",

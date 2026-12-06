@@ -8,9 +8,9 @@ from pathlib import Path
 import subprocess
 import sys
 
+from pydantic_ai.models.test import TestModel
 from PySide6.QtCore import QPoint
 from PySide6.QtWidgets import QApplication
-from pydantic_ai.models.test import TestModel
 import pytest
 
 from ai_pet.core.event_bus import (

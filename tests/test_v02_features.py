@@ -11,8 +11,8 @@ import sqlite3
 import sys
 from types import SimpleNamespace
 
-from PySide6.QtWidgets import QApplication
 from pydantic_ai.models.test import TestModel
+from PySide6.QtWidgets import QApplication
 import pytest
 
 from ai_pet.ai.memory import MemoryManager
@@ -35,7 +35,6 @@ from ai_pet.core.event_bus import (
     ShowReplyPayload,
     TodoItemView,
     TodosUpdatedPayload,
-    TogglePayload,
     UpdateMemoryPayload,
 )
 from ai_pet.core.fsm import BehaviorFSM, PetState
@@ -53,11 +52,10 @@ from ai_pet.storage.repositories import (
 )
 from ai_pet.tools.launcher_tool import LaunchAppTool
 from ai_pet.ui.fullscreen_monitor import FullscreenMonitor
-from ai_pet.ui.hotkey_manager import HotkeyManager, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, parse_hotkey
+from ai_pet.ui.hotkey_manager import MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, HotkeyManager, parse_hotkey
 from ai_pet.ui.settings_dialog import SettingsDialog
 from ai_pet.ui.sprite_renderer import SpriteRenderer
 from ai_pet.ui.status_panel import StatusPanel
-
 
 # ---------------------------------------------------------------------------
 # 1. Rotating file logging
@@ -213,8 +211,9 @@ async def test_memory_crud_eventbus_and_status_panel_tab(qapp: QApplication) -> 
     panel = StatusPanel(bus, AppConfig())
 
     try:
-        assert panel.tab_widget.count() == 3
+        assert panel.tab_widget.count() == 4
         assert panel.tab_widget.tabText(2) == "長期記憶"
+        assert panel.tab_widget.tabText(3) == "衣櫥與任務"
 
         # Add two memories via EventBus
         await bus.publish(
@@ -564,6 +563,7 @@ async def test_pomodoro_studying_sprites_fsm_and_renderer(
     tmp_path: Path,
 ) -> None:
     import json
+
     from PIL import Image
 
     del qapp

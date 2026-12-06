@@ -30,8 +30,12 @@ from PySide6.QtWidgets import (
 
 from ai_pet.config import AppConfig
 from ai_pet.core.event_bus import (
+    AccessoriesUpdatedPayload,
+    AccessoryItemView,
     AddMemoryPayload,
     CreateTodoPayload,
+    DailyQuestItemView,
+    DailyQuestsPayload,
     DailySummaryPayload,
     DeleteMemoryPayload,
     EventBus,
@@ -52,6 +56,7 @@ from ai_pet.core.event_bus import (
     TodoActionPayload,
     TodoItemView,
     TodosUpdatedPayload,
+    ToggleAccessoryPayload,
     TogglePayload,
     UpdateMemoryPayload,
     VolumePayload,
@@ -137,6 +142,17 @@ _I18N: dict[str, dict[str, str]] = {
         "badge_affinity": "💛 摯友",
         "badge_veteran": "⭐ 資深夥伴",
         "no_badges": "多互動解鎖性格徽章 ✨",
+        "tab_wardrobe": "衣櫥與任務",
+        "wardrobe_title": "🎀 棉花糖配飾衣櫥",
+        "wardrobe_subtitle": "雙皮膚通用！隨等級、性格徽章與連續陪伴解鎖，點擊即穿戴／卸下。",
+        "acc_equipped": "已穿戴 ✓",
+        "acc_wear": "點擊穿戴",
+        "acc_locked_prefix": "🔒 ",
+        "quests_title": "🎯 每日陪伴小任務",
+        "quests_progress": "今日進度 {done} / {total}",
+        "quests_claim_ready": "🎁 領取今日滿分獎勵 (+{xp} XP ・ 心情補滿)",
+        "quests_claim_pending": "完成全部 3 項今日任務即可領取 +{xp} XP 與滿分心情",
+        "quests_claim_done": "🎉 今日滿分獎勵已領取！明天再來陪伴棉花糖",
     },
     "en": {
         "window_title": "{name} — Companion Status",
@@ -207,6 +223,17 @@ _I18N: dict[str, dict[str, str]] = {
         "badge_affinity": "💛 Bestie",
         "badge_veteran": "⭐ Veteran",
         "no_badges": "Interact more to unlock badges ✨",
+        "tab_wardrobe": "Wardrobe & Quests",
+        "wardrobe_title": "🎀 Marshmallow Wardrobe",
+        "wardrobe_subtitle": "Works on both skins! Unlock via levels, trait badges & streaks.",
+        "acc_equipped": "Equipped ✓",
+        "acc_wear": "Click to wear",
+        "acc_locked_prefix": "🔒 ",
+        "quests_title": "🎯 Daily Companion Quests",
+        "quests_progress": "Today {done} / {total}",
+        "quests_claim_ready": "🎁 Claim Daily Bonus (+{xp} XP ・ Full Mood)",
+        "quests_claim_pending": "Complete all 3 quests to claim +{xp} XP & full mood",
+        "quests_claim_done": "🎉 Daily bonus claimed! See you tomorrow",
     },
 }
 
@@ -473,6 +500,74 @@ QListWidget#todoList::item:selected, QListWidget#memoryList::item:selected {
     background-color: #D7ECF9;
     color: #2B485E;
 }
+QLabel#wardrobeSubtitle {
+    color: #7A6454;
+    font-size: 8.5pt;
+}
+QPushButton#accessoryButton {
+    background-color: #F4F9FD;
+    color: #3D2E25;
+    border: 1.5px solid #C6DFEE;
+    border-radius: 10px;
+    padding: 7px 10px;
+    font-size: 8.8pt;
+    font-weight: 600;
+    text-align: left;
+}
+QPushButton#accessoryButton:hover:enabled {
+    background-color: #E3F2FB;
+    border-color: #5FA8D3;
+}
+QPushButton#accessoryButton:checked {
+    background-color: #E2F4FF;
+    color: #1F5B7F;
+    border: 2px solid #5FA8D3;
+}
+QPushButton#accessoryButton:disabled {
+    background-color: #F6F5F3;
+    color: #9A8F86;
+    border: 1px dashed #D7CFC8;
+}
+QLabel#questProgressBadge {
+    background-color: #EDF6FC;
+    color: #3B5F7A;
+    border: 1px solid #C1DFEF;
+    border-radius: 8px;
+    padding: 2px 8px;
+    font-size: 8.5pt;
+    font-weight: 700;
+}
+QLabel#questRowLabel {
+    background-color: #FFFDF9;
+    color: #4A372B;
+    border: 1px solid #DFECF4;
+    border-radius: 8px;
+    padding: 6px 10px;
+    font-size: 9pt;
+    font-weight: 600;
+}
+QLabel#questRowLabel[completed="true"] {
+    background-color: #EEF9F0;
+    color: #276738;
+    border-color: #A8DDB2;
+}
+QPushButton#questRewardButton {
+    background-color: #F4A640;
+    color: #FFFDF9;
+    border: none;
+    border-radius: 9px;
+    padding: 8px 12px;
+    font-size: 9.2pt;
+    font-weight: 700;
+}
+QPushButton#questRewardButton:hover:enabled {
+    background-color: #E5942B;
+}
+QPushButton#questRewardButton:disabled {
+    background-color: #F2EFEA;
+    color: #8C7D70;
+    border: 1px solid #DFD7CE;
+}
 """
 
 
@@ -492,6 +587,7 @@ class StatusPanel(QWidget):
     _LEVEL_UP_BANNER_MS: int = 5_000
     _NOTES_TAB_INDEX: int = 1
     _MEMORIES_TAB_INDEX: int = 2
+    _WARDROBE_TAB_INDEX: int = 3
 
     def __init__(
         self,
@@ -518,6 +614,10 @@ class StatusPanel(QWidget):
         self._title_en: str = ""
         self._badges: tuple[str, ...] = ()
         self._last_daily_summary: DailySummaryPayload = DailySummaryPayload()
+        self._last_accessories: AccessoriesUpdatedPayload = AccessoriesUpdatedPayload()
+        self._last_daily_quests: DailyQuestsPayload = DailyQuestsPayload()
+        self._accessory_buttons: dict[str, QPushButton] = {}
+        self._daily_quest_labels: list[QLabel] = []
 
         sound_cfg = getattr(config, "sound", None)
         self._muted: bool = bool(getattr(sound_cfg, "muted", False))
@@ -1028,6 +1128,76 @@ class StatusPanel(QWidget):
         memories_tab_layout.addWidget(memories_card, 1)
         self._tab_widget.addTab(memories_tab, "長期記憶")
 
+        # --- Tab 3: Accessory Wardrobe (N1) & Daily Companion Quests (N2) ---
+        wardrobe_tab = QWidget(self._tab_widget)
+        wardrobe_tab_layout = QVBoxLayout(wardrobe_tab)
+        wardrobe_tab_layout.setContentsMargins(0, 8, 0, 0)
+        wardrobe_tab_layout.setSpacing(10)
+
+        # Card 1: Accessory Wardrobe
+        wardrobe_card = QFrame(wardrobe_tab)
+        wardrobe_card.setObjectName("sectionCard")
+        wardrobe_vbox = QVBoxLayout(wardrobe_card)
+        wardrobe_vbox.setContentsMargins(12, 10, 12, 10)
+        wardrobe_vbox.setSpacing(8)
+
+        self._wardrobe_title_label = QLabel("🎀 棉花糖配飾衣櫥", wardrobe_card)
+        self._wardrobe_title_label.setObjectName("sectionTitle")
+        wardrobe_vbox.addWidget(self._wardrobe_title_label)
+
+        self._wardrobe_subtitle_label = QLabel("", wardrobe_card)
+        self._wardrobe_subtitle_label.setObjectName("wardrobeSubtitle")
+        self._wardrobe_subtitle_label.setWordWrap(True)
+        wardrobe_vbox.addWidget(self._wardrobe_subtitle_label)
+
+        self._wardrobe_grid = QGridLayout()
+        self._wardrobe_grid.setContentsMargins(0, 0, 0, 0)
+        self._wardrobe_grid.setHorizontalSpacing(8)
+        self._wardrobe_grid.setVerticalSpacing(8)
+        self._wardrobe_grid.setColumnStretch(0, 1)
+        self._wardrobe_grid.setColumnStretch(1, 1)
+        wardrobe_vbox.addLayout(self._wardrobe_grid)
+
+        wardrobe_tab_layout.addWidget(wardrobe_card)
+
+        # Card 2: Daily Companion Quests
+        quests_card = QFrame(wardrobe_tab)
+        quests_card.setObjectName("sectionCard")
+        quests_vbox = QVBoxLayout(quests_card)
+        quests_vbox.setContentsMargins(12, 10, 12, 10)
+        quests_vbox.setSpacing(8)
+
+        quests_header = QHBoxLayout()
+        quests_header.setContentsMargins(0, 0, 0, 0)
+        quests_header.setSpacing(6)
+
+        self._quests_title_label = QLabel("🎯 每日陪伴小任務", quests_card)
+        self._quests_title_label.setObjectName("sectionTitle")
+        quests_header.addWidget(self._quests_title_label)
+        quests_header.addStretch(1)
+
+        self._quests_progress_badge = QLabel("今日進度 0 / 3", quests_card)
+        self._quests_progress_badge.setObjectName("questProgressBadge")
+        quests_header.addWidget(self._quests_progress_badge)
+
+        quests_vbox.addLayout(quests_header)
+
+        self._quests_rows_layout = QVBoxLayout()
+        self._quests_rows_layout.setContentsMargins(0, 0, 0, 0)
+        self._quests_rows_layout.setSpacing(6)
+        quests_vbox.addLayout(self._quests_rows_layout)
+
+        self._claim_quest_reward_button = QPushButton("", quests_card)
+        self._claim_quest_reward_button.setObjectName("questRewardButton")
+        self._claim_quest_reward_button.setEnabled(False)
+        self._claim_quest_reward_button.clicked.connect(self._on_claim_quest_reward_clicked)
+        quests_vbox.addWidget(self._claim_quest_reward_button)
+
+        wardrobe_tab_layout.addWidget(quests_card)
+        wardrobe_tab_layout.addStretch(1)
+
+        self._tab_widget.addTab(wardrobe_tab, "衣櫥與任務")
+
         root_layout.addWidget(self._tab_widget, 1)
 
         # Non-blocking banner & Pomodoro countdown timers
@@ -1055,6 +1225,12 @@ class StatusPanel(QWidget):
             self._event_bus.subscribe(EventName.SKIN_CHANGED, self._on_skin_changed),
             self._event_bus.subscribe(
                 EventName.DAILY_SUMMARY_UPDATED, self._on_daily_summary_updated
+            ),
+            self._event_bus.subscribe(
+                EventName.ACCESSORIES_UPDATED, self._on_accessories_updated
+            ),
+            self._event_bus.subscribe(
+                EventName.DAILY_QUESTS_UPDATED, self._on_daily_quests_updated
             ),
         ]
 
@@ -1232,6 +1408,26 @@ class StatusPanel(QWidget):
     def last_daily_summary(self) -> DailySummaryPayload:
         return self._last_daily_summary
 
+    @property
+    def last_accessories(self) -> AccessoriesUpdatedPayload:
+        return self._last_accessories
+
+    @property
+    def last_daily_quests(self) -> DailyQuestsPayload:
+        return self._last_daily_quests
+
+    @property
+    def accessory_buttons(self) -> dict[str, QPushButton]:
+        return dict(self._accessory_buttons)
+
+    @property
+    def daily_quest_labels(self) -> tuple[QLabel, ...]:
+        return tuple(self._daily_quest_labels)
+
+    @property
+    def claim_quest_reward_button(self) -> QPushButton:
+        return self._claim_quest_reward_button
+
     def _t(self, key: str, **kwargs: Any) -> str:
         strings = _I18N.get(self._language, _I18N["zh_TW"])
         template = strings.get(key, _I18N["zh_TW"].get(key, key))
@@ -1298,6 +1494,165 @@ class StatusPanel(QWidget):
             )
         self._render_daily_summary()
 
+    def _render_accessories(self) -> None:
+        items = self._last_accessories.items
+        # Rebuild buttons cleanly if catalog IDs changed
+        existing_ids = list(self._accessory_buttons.keys())
+        incoming_ids = [item.id for item in items]
+        if existing_ids != incoming_ids:
+            for btn in self._accessory_buttons.values():
+                self._wardrobe_grid.removeWidget(btn)
+                btn.deleteLater()
+            self._accessory_buttons.clear()
+            for idx, item in enumerate(items):
+                btn = QPushButton(self)
+                btn.setObjectName("accessoryButton")
+                btn.setCheckable(True)
+                btn.clicked.connect(
+                    lambda _checked=False, acc_id=item.id: self._on_accessory_clicked(acc_id)
+                )
+                row, col = divmod(idx, 2)
+                self._wardrobe_grid.addWidget(btn, row, col)
+                self._accessory_buttons[item.id] = btn
+
+        for item in items:
+            btn = self._accessory_buttons.get(item.id)
+            if btn is None:
+                continue
+            name = item.name_en if self._language == "en" else item.name_zh
+            hint = item.unlock_hint_en if self._language == "en" else item.unlock_hint_zh
+            blocker = QSignalBlocker(btn)
+            try:
+                if item.unlocked:
+                    btn.setEnabled(True)
+                    btn.setChecked(item.equipped)
+                    status_tag = self._t("acc_equipped") if item.equipped else self._t("acc_wear")
+                    btn.setText(f"{name}\n{status_tag}")
+                    btn.setToolTip(f"{name} — {status_tag}")
+                else:
+                    btn.setEnabled(False)
+                    btn.setChecked(False)
+                    btn.setText(f"{name}\n{self._t('acc_locked_prefix')}{hint}")
+                    btn.setToolTip(hint)
+            finally:
+                del blocker
+
+    def refresh_accessories(self, payload: AccessoriesUpdatedPayload | Any) -> None:
+        """Update Marshmallow's wardrobe buttons from `ACCESSORIES_UPDATED`."""
+        if self._cleaned_up:
+            return
+        if isinstance(payload, AccessoriesUpdatedPayload):
+            self._last_accessories = payload
+        elif isinstance(payload, dict):
+            raw_items = payload.get("items", ())
+            parsed_items = tuple(
+                item
+                if isinstance(item, AccessoryItemView)
+                else AccessoryItemView(
+                    id=str(item.get("id", "")),
+                    slot=str(item.get("slot", "")),
+                    name_zh=str(item.get("name_zh", "")),
+                    name_en=str(item.get("name_en", "")),
+                    unlock_hint_zh=str(item.get("unlock_hint_zh", "")),
+                    unlock_hint_en=str(item.get("unlock_hint_en", "")),
+                    unlocked=bool(item.get("unlocked", False)),
+                    equipped=bool(item.get("equipped", False)),
+                )
+                for item in raw_items
+            )
+            self._last_accessories = AccessoriesUpdatedPayload(
+                items=parsed_items,
+                active_ids=tuple(str(x) for x in payload.get("active_ids", ())),
+            )
+        else:
+            self._last_accessories = AccessoriesUpdatedPayload(
+                items=tuple(getattr(payload, "items", ())),
+                active_ids=tuple(getattr(payload, "active_ids", ())),
+            )
+        self._render_accessories()
+
+    def _render_daily_quests(self) -> None:
+        quests = self._last_daily_quests
+        items = quests.items
+        done_count = sum(1 for item in items if item.completed)
+        total_count = max(len(items), 3)
+        self._quests_progress_badge.setText(
+            self._t("quests_progress", done=done_count, total=total_count)
+        )
+
+        # Sync row labels
+        while len(self._daily_quest_labels) > len(items):
+            lbl = self._daily_quest_labels.pop()
+            self._quests_rows_layout.removeWidget(lbl)
+            lbl.deleteLater()
+        while len(self._daily_quest_labels) < len(items):
+            lbl = QLabel("", self)
+            lbl.setObjectName("questRowLabel")
+            lbl.setWordWrap(True)
+            self._quests_rows_layout.addWidget(lbl)
+            self._daily_quest_labels.append(lbl)
+
+        for lbl, item in zip(self._daily_quest_labels, items, strict=True):
+            title = item.title_en if self._language == "en" else item.title_zh
+            icon = "✅" if item.completed else "⬜"
+            lbl.setText(f"{icon}  {title}  ({item.progress}/{item.target})")
+            lbl.setProperty("completed", "true" if item.completed else "false")
+            lbl.style().unpolish(lbl)
+            lbl.style().polish(lbl)
+
+        reward_xp = max(1, int(quests.reward_xp or 30))
+        if quests.reward_claimed:
+            self._claim_quest_reward_button.setEnabled(False)
+            self._claim_quest_reward_button.setText(self._t("quests_claim_done"))
+        elif quests.all_completed:
+            self._claim_quest_reward_button.setEnabled(True)
+            self._claim_quest_reward_button.setText(
+                self._t("quests_claim_ready", xp=reward_xp)
+            )
+        else:
+            self._claim_quest_reward_button.setEnabled(False)
+            self._claim_quest_reward_button.setText(
+                self._t("quests_claim_pending", xp=reward_xp)
+            )
+
+    def refresh_daily_quests(self, payload: DailyQuestsPayload | Any) -> None:
+        """Update the Daily Companion Quests card from `DAILY_QUESTS_UPDATED`."""
+        if self._cleaned_up:
+            return
+        if isinstance(payload, DailyQuestsPayload):
+            self._last_daily_quests = payload
+        elif isinstance(payload, dict):
+            raw_items = payload.get("items", ())
+            parsed_items = tuple(
+                item
+                if isinstance(item, DailyQuestItemView)
+                else DailyQuestItemView(
+                    quest_id=str(item.get("quest_id", "")),
+                    title_zh=str(item.get("title_zh", "")),
+                    title_en=str(item.get("title_en", "")),
+                    progress=int(item.get("progress", 0)),
+                    target=int(item.get("target", 1)),
+                    completed=bool(item.get("completed", False)),
+                )
+                for item in raw_items
+            )
+            self._last_daily_quests = DailyQuestsPayload(
+                date_str=str(payload.get("date_str", "")),
+                items=parsed_items,
+                all_completed=bool(payload.get("all_completed", False)),
+                reward_claimed=bool(payload.get("reward_claimed", False)),
+                reward_xp=int(payload.get("reward_xp", 30)),
+            )
+        else:
+            self._last_daily_quests = DailyQuestsPayload(
+                date_str=str(getattr(payload, "date_str", "")),
+                items=tuple(getattr(payload, "items", ())),
+                all_completed=bool(getattr(payload, "all_completed", False)),
+                reward_claimed=bool(getattr(payload, "reward_claimed", False)),
+                reward_xp=int(getattr(payload, "reward_xp", 30)),
+            )
+        self._render_daily_quests()
+
     def set_language(self, language: str) -> str:
         """Switch panel language (`'zh_TW'` or `'en'`) and re-render all visible UI text."""
         normalized = _normalize_language(language)
@@ -1319,6 +1674,13 @@ class StatusPanel(QWidget):
         self._tab_widget.setTabText(0, self._t("tab_status"))
         self._tab_widget.setTabText(self._NOTES_TAB_INDEX, self._t("tab_notes"))
         self._tab_widget.setTabText(self._MEMORIES_TAB_INDEX, self._t("tab_memories"))
+        self._tab_widget.setTabText(self._WARDROBE_TAB_INDEX, self._t("tab_wardrobe"))
+
+        self._wardrobe_title_label.setText(self._t("wardrobe_title"))
+        self._wardrobe_subtitle_label.setText(self._t("wardrobe_subtitle"))
+        self._quests_title_label.setText(self._t("quests_title"))
+        self._render_accessories()
+        self._render_daily_quests()
 
         self._xp_title_label.setText(self._t("xp_label"))
         self._energy_title_label.setText(self._t("energy_label"))
@@ -1338,7 +1700,9 @@ class StatusPanel(QWidget):
         self._pomodoro_button.setText(
             self._t("pomodoro_start", mins=int(self._pomodoro_minutes_spin.value()))
         )
-        for btn, preset_min in zip(self._pomodoro_preset_buttons, self._pomodoro_preset_values):
+        for btn, preset_min in zip(
+            self._pomodoro_preset_buttons, self._pomodoro_preset_values, strict=True
+        ):
             btn.setText(self._t("pomodoro_preset", mins=preset_min))
 
         self._todo_title_label.setText(self._t("todo_title"))
@@ -2083,6 +2447,29 @@ class StatusPanel(QWidget):
         if self._cleaned_up:
             return
         self.refresh_daily_summary(payload)
+
+    def _on_accessory_clicked(self, accessory_id: str) -> None:
+        if self._cleaned_up or not accessory_id:
+            return
+        self._event_bus.emit_nowait(
+            EventName.TOGGLE_ACCESSORY,
+            ToggleAccessoryPayload(accessory_id=accessory_id),
+        )
+
+    def _on_claim_quest_reward_clicked(self) -> None:
+        if self._cleaned_up:
+            return
+        self._event_bus.emit_nowait(EventName.CLAIM_DAILY_QUEST_REWARD, None)
+
+    def _on_accessories_updated(self, payload: Any) -> None:
+        if self._cleaned_up:
+            return
+        self.refresh_accessories(payload)
+
+    def _on_daily_quests_updated(self, payload: Any) -> None:
+        if self._cleaned_up:
+            return
+        self.refresh_daily_quests(payload)
 
     def _on_notes_loaded(self, payload: Any) -> None:
         if self._cleaned_up:

@@ -234,7 +234,7 @@ class Scheduler:
     ) -> dict[str, float] | None:
         """Perform a lightweight, non-blocking CPU/RAM snapshot via psutil if installed."""
         try:
-            import psutil  # type: ignore[import-untyped]
+            import psutil
         except ImportError:
             return None
 
@@ -394,8 +394,12 @@ class Scheduler:
             if not isinstance(payload, TodoActionPayload):
                 logger.warning("Ignoring invalid COMPLETE_TODO payload: %r", payload)
                 return
-            self._todo_repo.mark_done(payload.todo_id)
+            existing = self._todo_repo.get(payload.todo_id)
+            was_pending = existing is not None and existing.status == "pending"
+            updated = self._todo_repo.mark_done(payload.todo_id)
             await self.emit_todos()
+            if was_pending and updated is not None:
+                await self._nurturing_engine.record_todo_completed(title=updated.title)
 
         async def _on_delete_todo(payload: Any) -> None:
             if not isinstance(payload, TodoActionPayload):

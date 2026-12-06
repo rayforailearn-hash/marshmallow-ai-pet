@@ -10,23 +10,33 @@
 
 在專案根目錄執行以下指令，全部退出碼為 `0` 方可進入人工驗收或發佈：
 
-### 1. 完整單元與整合測試（離線 Mock LLM + Headless Qt）
+### 1. 靜態品質閘門（`ruff` + 核心層 `mypy`）
 ```powershell
-$env:QT_QPA_PLATFORM='offscreen'; .\.venv\Scripts\python.exe -m pytest -v
+.\.venv\Scripts\python.exe -m ruff check src tests
+.\.venv\Scripts\python.exe -m mypy src/ai_pet/config.py src/ai_pet/core src/ai_pet/storage
 ```
-- **通過標準**：所有測試全數 `PASSED`（目前 `v0.3.2` 基準為 **116 passed**），包含：
+- **通過標準**：`ruff` 輸出 `All checks passed!`，`mypy` 輸出 `Success: no issues found`。
+
+### 2. 完整單元與整合測試＋覆蓋率門檻（離線 Mock LLM + Headless Qt）
+```powershell
+$env:QT_QPA_PLATFORM='offscreen'; .\.venv\Scripts\python.exe -m pytest -v --cov=ai_pet --cov-report=term-missing --cov-fail-under=75
+```
+- **通過標準**：所有測試全數 `PASSED`（目前 `v0.4.0` 基準為 **123 passed**，總覆蓋率 **≥ 75%**），包含：
   - AST 層級隔離（`ui/` 零 `pydantic_ai`/`sqlite3`/`time.sleep`；`core/` 與 `storage/` 零 `PySide6`/`qasync`）
   - 零硬編碼 API Key 掃描與安全邊界（筆記路徑穿越阻擋、拖放 `.exe` 阻擋、啟動器嚴格白名單）
-  - 繪本風＋3D 植絨風雙皮膚共 66 幀 `128×128` RGBA PNG 與 6 組 WAV 音效規格驗證
+  - 繪本風＋3D 植絨風雙皮膚共 66 幀 `128×128` RGBA PNG、6 組 WAV 音效與 5 款雙皮膚配飾向量渲染驗證
 
-### 2. 應用程式啟動與優雅退出冒煙測試
+### 3. 應用程式啟動與優雅退出冒煙測試
 ```powershell
 $env:QT_QPA_PLATFORM='offscreen'; .\.venv\Scripts\python.exe -m ai_pet.main --smoke-test
 ```
 - **通過標準**：無未捕獲異常、自動完成 DI 接線與資源釋放並以退出碼 `0` 結束。
 
-### 3. 常見單模組快速回歸指令（開發調整時使用）
+### 4. 常見單模組快速回歸指令（開發調整時使用）
 ```powershell
+# 僅測 v0.4.0 配飾衣櫥與每日陪伴小任務
+$env:QT_QPA_PLATFORM='offscreen'; .\.venv\Scripts\python.exe -m pytest tests/test_v04_features.py -v
+
 # 僅測右鍵懸浮泡泡轉盤與設定自訂
 $env:QT_QPA_PLATFORM='offscreen'; .\.venv\Scripts\python.exe -m pytest tests/test_radial_menu.py -v
 
@@ -37,7 +47,7 @@ $env:QT_QPA_PLATFORM='offscreen'; .\.venv\Scripts\python.exe -m pytest tests/tes
 .\.venv\Scripts\python.exe -m pytest tests/test_config.py tests/test_core.py -v
 ```
 
-### 4. Git 公開倉庫清潔度與雲端 CI 檢查
+### 5. Git 公開倉庫清潔度與雲端 CI 檢查
 ```powershell
 # 確認 .env、data/ 等機密與本機工作檔未被追蹤
 git status -u
@@ -110,7 +120,7 @@ gh run list --limit 3
 
 ### I. 全應用程式中英雙語即時切換
 - [ ] 在狀態面板點右上角 **`🌐 EN`**，逐一確認以下位置**同時**切換為英文（點 **`🌐 中文`** 切回繁體中文）：
-  - 狀態面板 3 分頁（狀態／筆記／長期記憶、稱號徽章、Streak 條）
+  - 狀態面板 4 分頁（狀態／筆記／長期記憶／衣櫥與任務、稱號徽章、Streak 條）
   - 偏好設定視窗 5 分頁（含轉盤選單所有項目說明）
   - 浮動對話氣泡（按鈕、提示字、情緒標籤）
   - 右鍵懸浮泡泡轉盤（主泡泡＋外圈子泡泡）
@@ -118,7 +128,12 @@ gh run list --limit 3
   - AI 對話回覆語言
 - [ ] 切換語言後重啟程式，確認記住上次選擇的語言。
 
-### J. 音效、系統托盤與乾淨退出
+### J. 配飾衣櫥與每日陪伴小任務（`v0.4.0`）
+- [ ] **雙皮膚配飾穿戴與對齊**：切至狀態面板第 4 分頁「衣櫥與任務」，點擊已解鎖配飾（眼鏡、耳機、四葉草、圍巾、皇冠），確認棉花糖身上即時顯示且不裁切；切換繪本風 ↔ 3D 植絨風與漫步左右轉向皆保持自然貼合。
+- [ ] **頭頂槽位互斥與持久化**：同時切換四葉草髮夾 ↔ 迷你皇冠會平滑替換而不疊撞；重啟程式後配飾依然穿在身上。
+- [ ] **每日 3 項陪伴任務與獎勵領取**：依序完成「摸頭／餵食」「完成待辦或番茄鐘」「對話／問答」後，3 項皆變綠勾並啟用金色 **領取今日滿分獎勵 (+30 XP)** 按鈕；點擊後觸發慶祝動作、心情補滿至 100 且當日不可重複領取。
+
+### K. 音效、系統托盤與乾淨退出
 - [ ] 調整狀態面板音量滑桿與靜音開關，確認音效音量即時變化、靜音時完全無聲。
 - [ ] 透過系統托盤或轉盤 `更多▸ → 退出` 關閉程式後，檢查工作管理員無殘留 `python.exe` / `pythonw.exe` 程序，並檢查 `data/ai_pet.log` 無未預期錯誤堆疊。
 

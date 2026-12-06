@@ -818,6 +818,32 @@ class ActivityLogRepository:
             streak_days=streak_days,
         )
 
+    def get_today_event_counts(self, today: date | None = None) -> dict[str, int]:
+        """Count non-passive activity events recorded on `today` grouped by `event_type`."""
+        ref_today = today if today is not None else _now().date()
+        conn = self._db.connect()
+        rows = conn.execute(
+            """
+            SELECT event_type, created_at
+            FROM activity_logs
+            WHERE event_type NOT IN ('offline_decay', 'decay_tick')
+            ORDER BY id DESC
+            """
+        ).fetchall()
+
+        counts: dict[str, int] = {}
+        for row in rows:
+            event_type = str(row["event_type"])
+            if event_type in _PASSIVE_ACTIVITY_TYPES:
+                continue
+            try:
+                log_day = _from_iso(row["created_at"]).date()
+            except ValueError:
+                continue
+            if log_day == ref_today:
+                counts[event_type] = counts.get(event_type, 0) + 1
+        return counts
+
 
 class SettingsRepository:
     """Key-value repository for persisted runtime preferences (`app_settings` table)."""

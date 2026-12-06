@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 import math
 import time
 from typing import Any
 
-from PySide6.QtCore import QPoint, QRect, Qt, QTimer, Signal
+from PySide6.QtCore import QPoint, QRect, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QAction,
     QCloseEvent,
@@ -29,6 +29,7 @@ from PySide6.QtWidgets import QMenu, QWidget
 
 from ai_pet.config import AppConfig
 from ai_pet.core.event_bus import (
+    AccessoriesUpdatedPayload,
     CreateTodoPayload,
     EventBus,
     EventName,
@@ -44,6 +45,10 @@ from ai_pet.core.event_bus import (
     TogglePayload,
     UserMessagePayload,
 )
+from ai_pet.ui.accessory_overlay import draw_accessories
+from ai_pet.ui.particle_overlay import ParticleOverlay
+from ai_pet.ui.radial_menu import RadialMenu
+from ai_pet.ui.sprite_renderer import SpriteRenderer
 
 _CONTEXT_MENU_I18N: dict[str, dict[str, str]] = {
     "zh_TW": {
@@ -89,9 +94,7 @@ _CONTEXT_MENU_I18N: dict[str, dict[str, str]] = {
 
 def _normalize_language(lang: str | None) -> str:
     return "en" if str(lang or "").strip().lower().startswith("en") else "zh_TW"
-from ai_pet.ui.particle_overlay import ParticleOverlay
-from ai_pet.ui.radial_menu import RadialMenu
-from ai_pet.ui.sprite_renderer import SpriteRenderer
+
 
 _MICRO_ANIM_DURATIONS_S: dict[str, float] = {
     "nod": 0.65,
@@ -225,6 +228,7 @@ class PetWindow(QWidget):
         self._particle_overlay = ParticleOverlay(always_on_top=config.pet.always_on_top)
         # Floating orbit bubble radial menu (right-click)
         self._current_skin: str = str(getattr(config.pet, "skin", "storybook"))
+        self._active_accessories: tuple[str, ...] = ()
         self._radial_menu = RadialMenu(event_bus, config)
 
         # Mouse interaction state
@@ -273,6 +277,7 @@ class PetWindow(QWidget):
             self._event_bus.subscribe(EventName.FEED_PET, self._on_feed_pet),
             self._event_bus.subscribe(EventName.LANGUAGE_CHANGED, self._on_language_changed),
             self._event_bus.subscribe(EventName.SKIN_CHANGED, self._on_skin_changed),
+            self._event_bus.subscribe(EventName.ACCESSORIES_UPDATED, self._on_accessories_updated),
             self._event_bus.subscribe(EventName.OPEN_CHAT_INPUT, self._on_close_radial_menu),
             self._event_bus.subscribe(EventName.OPEN_TODO_BUBBLE, self._on_close_radial_menu),
         ]
@@ -292,6 +297,24 @@ class PetWindow(QWidget):
     def active_micro_action(self) -> str | None:
         return self._micro_action
 
+    @property
+    def active_accessories(self) -> tuple[str, ...]:
+        return self._active_accessories
+
+    def set_active_accessories(self, active_ids: Sequence[str]) -> tuple[str, ...]:
+        """Update equipped vector accessories and repaint/re-mask immediately."""
+        normalized = tuple(
+            str(item).strip().lower() for item in active_ids if str(item).strip()
+        )
+        if normalized == self._active_accessories:
+            return self._active_accessories
+        self._active_accessories = normalized
+        if not self._cleaned_up:
+            self._rebuild_transformed_pixmap()
+            self._update_window_mask()
+            self.update()
+        return self._active_accessories
+
     def _sync_anim_timer(self) -> None:
         if self._cleaned_up:
             return
@@ -310,7 +333,7 @@ class PetWindow(QWidget):
             self.update()
 
     def _rebuild_transformed_pixmap(self) -> None:
-        if self._micro_transform is None:
+        if self._micro_transform is None and not self._active_accessories:
             self._transformed_pixmap = None
             return
         base = self._renderer.current_pixmap()
@@ -321,8 +344,19 @@ class PetWindow(QWidget):
         rendered.fill(Qt.GlobalColor.transparent)
         painter = QPainter(rendered)
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
-        painter.setTransform(self._micro_transform)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        if self._micro_transform is not None:
+            painter.setTransform(self._micro_transform)
         painter.drawPixmap(0, 0, base)
+        if self._active_accessories:
+            draw_accessories(
+                painter,
+                QRectF(0.0, 0.0, float(self.width()), float(self.height())),
+                self._active_accessories,
+                visual_state=self._renderer.current_state,
+                facing_right=self._renderer.facing_right,
+                skin=self._current_skin,
+            )
         painter.end()
         self._transformed_pixmap = rendered
 
@@ -348,10 +382,13 @@ class PetWindow(QWidget):
         self._micro_elapsed_s = 0.0
         self._micro_duration_s = 0.0
         self._micro_transform = None
-        self._transformed_pixmap = None
-        if was_active and not self._cleaned_up:
-            self._update_window_mask()
-            self.update()
+        if not self._cleaned_up:
+            self._rebuild_transformed_pixmap()
+            if was_active:
+                self._update_window_mask()
+                self.update()
+        else:
+            self._transformed_pixmap = None
 
     def trigger_micro_animation(self, action: str) -> bool:
         """Start a safe in-canvas micro-animation and spawn click-through particles."""
@@ -750,6 +787,19 @@ class PetWindow(QWidget):
         self._current_skin = "flocked_3d" if str(skin).strip().lower() == "flocked_3d" else "storybook"
         self._radial_menu.set_skin(self._current_skin)
         self.refresh_sprites()
+
+    def _on_accessories_updated(self, payload: Any) -> None:
+        if self._cleaned_up:
+            return
+        if isinstance(payload, AccessoriesUpdatedPayload):
+            active_ids = payload.active_ids
+        elif isinstance(payload, dict):
+            active_ids = tuple(str(x) for x in payload.get("active_ids", ()))
+        elif hasattr(payload, "active_ids"):
+            active_ids = tuple(str(x) for x in getattr(payload, "active_ids", ()))
+        else:
+            return
+        self.set_active_accessories(active_ids)
 
     def _on_close_radial_menu(self, _payload: Any) -> None:
         if not self._cleaned_up:

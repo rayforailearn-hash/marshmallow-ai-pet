@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from pydantic import ValidationError
 from PySide6.QtCore import QSignalBlocker, Qt
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -28,12 +29,11 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-from pydantic import ValidationError
 
 from ai_pet.config import (
     ALL_RADIAL_MENU_ACTIONS,
-    AppConfig,
     DEFAULT_RADIAL_MENU_ACTIONS,
+    AppConfig,
     is_api_key_configured,
 )
 from ai_pet.core.event_bus import (

@@ -420,7 +420,7 @@ class AgentOrchestrator:
                         timeout=float(self._config.llm.timeout_seconds),
                     )
                     reply = self._coerce_reply(run_result.output)
-                except (TimeoutError, asyncio.TimeoutError):
+                except TimeoutError:
                     logger.warning(
                         "LLM request timed out after %ss",
                         self._config.llm.timeout_seconds,
@@ -549,7 +549,7 @@ class AgentOrchestrator:
             msg = (
                 f"This file looks empty—nothing for {pet_name} to read!"
                 if is_en
-                else f"這個檔案好像是空的，裡面沒有文字可以讀喔！"
+                else "這個檔案好像是空的，裡面沒有文字可以讀喔！"
             )
         else:
             msg = (
@@ -610,7 +610,7 @@ class AgentOrchestrator:
                         timeout=float(self._config.llm.timeout_seconds),
                     )
                     reply = self._coerce_reply(run_result.output)
-                except (TimeoutError, asyncio.TimeoutError):
+                except TimeoutError:
                     degraded = True
                     reply = self._offline_reply("timeout")
                 except UsageLimitExceeded:
@@ -748,7 +748,7 @@ class AgentOrchestrator:
                         timeout=float(self._config.llm.timeout_seconds),
                     )
                     reply = self._coerce_reply(run_result.output)
-                except (TimeoutError, asyncio.TimeoutError):
+                except TimeoutError:
                     degraded = True
                     reply = self._offline_reply("timeout")
                 except UsageLimitExceeded:

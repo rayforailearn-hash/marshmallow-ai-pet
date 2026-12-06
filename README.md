@@ -15,7 +15,7 @@ A Windows desktop AI companion that blends a **practical local desktop assistant
 
 Meet **Marshmallow (棉花糖)**—a fluffy white storybook-style Pomeranian wearing a pastel sky-blue bow. She peacefully roams, naps, and keeps you company on your desktop; whenever you need a hand, she translates or summarizes your clipboard, records and previews Markdown quick notes, manages todos and Pomodoro focus sessions, checks system resources, launches whitelisted apps or URLs, and levels up with unique personality traits as you work together.
 
-> **Current Version**: `v0.3.2` (see [CHANGELOG.md](CHANGELOG.md); 116 automated tests passing)
+> **Current Version**: `v0.4.0` (see [CHANGELOG.md](CHANGELOG.md); 123 automated tests, `ruff` + `mypy` + `pytest-cov` CI gates)
 
 ---
 
@@ -66,10 +66,11 @@ Meet **Marshmallow (棉花糖)**—a fluffy white storybook-style Pomeranian wea
 - **Offline & Error Graceful Degradation**: Missing API keys, offline state, or HTTP 401/403/404/429 errors never crash the app—clear diagnostics are displayed, and the **System Status** quick action falls back to direct local offline execution.
 
 ### 3. Companion Panel, Graphical Settings & Windows Productivity Integration
-- **3-Tab Companion Status Panel** (pastel sky-blue & warm cream Marshmallow theme + top mute/volume bar + one-click **Chinese / English (`🌐 EN` / `🌐 中文`)** language switcher persisted in SQLite):
-  - **Status & Todos**: Level, XP bar, Energy / Mood / Affinity, personality traits (`Coder` / `Scholar` / `Organizer`), live `MM:SS` Pomodoro countdown banner, `15 / 25 / 45` min presets + custom duration spinbox, and todo checklist with delete support.
+- **4-Tab Companion Status Panel** (pastel sky-blue & warm cream Marshmallow theme + top mute/volume bar + one-click **Chinese / English (`🌐 EN` / `🌐 中文`)** language switcher persisted in SQLite):
+  - **Status & Todos**: Level, XP bar, Energy / Mood / Affinity, personality traits (`Coder` / `Scholar` / `Organizer`), live `MM:SS` Pomodoro countdown banner, `15 / 25 / 45` min presets + custom duration spinbox, and todo checklist with collapsible `🔔` reminder scheduling & delete support.
   - **Quick Notes**: Async read-only viewer for `data/quick_notes.md` with one-click refresh.
   - **Long-Term Memories**: Search, add, edit category/importance, and delete stored personal preferences.
+  - **Wardrobe & Quests**: Toggle 5 unlockable dual-skin vector accessories (`👓` Round Glasses, `🎧` Cream Headphones, `🍀` Clover Clip, `🧣` Cozy Scarf, `👑` Mini Crown) persisted in SQLite, and track 3 zero-stress Daily Companion Quests with a once-per-day `+30 XP` & full-mood completion bonus.
 - **Graphical Settings Window (`SettingsDialog`)**: Accessible from the system tray—update pet name/quiet hours, switch AI providers/models, manage the app whitelist, customize hotkeys, and adjust audio without hand-editing YAML. Only displays a read-only environment-variable detection badge for API keys (never echoes or writes secret values).
 - **Windows Fullscreen Auto-DND & Global Hotkeys**:
   - Automatically detects fullscreen games, videos, or presentations via Win32 APIs (`SHQueryUserNotificationState` + foreground monitor bounds) to enter DND and optionally hide the pet window, restoring cleanly on exit without overriding manual DND.

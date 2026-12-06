@@ -12,7 +12,7 @@ from PySide6.QtWidgets import QApplication
 import pytest
 
 from ai_pet.ai import AgentOrchestrator, MemoryManager
-from ai_pet.config import AppConfig, SoundSettings, load_config
+from ai_pet.config import AppConfig, load_config
 from ai_pet.core import (
     AlertPayload,
     BehaviorFSM,
@@ -26,7 +26,6 @@ from ai_pet.core import (
     NoteService,
     NotesLoadedPayload,
     NurturingEngine,
-    PetPettedPayload,
     PetState,
     PomodoroPayload,
     RequestNotesPayload,
@@ -37,11 +36,9 @@ from ai_pet.core import (
     TodoItemView,
     TodosUpdatedPayload,
     TogglePayload,
-    UserMessagePayload,
     VolumePayload,
     is_time_in_quiet_hours,
 )
-from ai_pet.main import create_app_components, shutdown_components
 from ai_pet.storage import (
     ActivityLogRepository,
     ConversationRepository,

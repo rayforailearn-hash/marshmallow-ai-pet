@@ -998,8 +998,8 @@ class ChatBubble(QWidget):
             hint = payload
         elif isinstance(payload, dict) and payload.get("message"):
             hint = str(payload["message"])
-        elif hasattr(payload, "message") and getattr(payload, "message"):
-            hint = str(getattr(payload, "message"))
+        elif hasattr(payload, "message") and payload.message:
+            hint = str(payload.message)
         self._show_thinking_state(hint)
 
     def _on_language_changed(self, payload: Any) -> None:

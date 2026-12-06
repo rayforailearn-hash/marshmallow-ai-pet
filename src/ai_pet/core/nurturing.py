@@ -6,12 +6,18 @@ This module is strictly headless and must NEVER import PySide6 or any GUI librar
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+import json
 import logging
 import math
 from typing import Any
 
 from ai_pet.core.event_bus import (
+    AccessoriesUpdatedPayload,
+    AccessoryItemView,
+    DailyQuestItemView,
+    DailyQuestsPayload,
     DailySummaryPayload,
     EventBus,
     EventName,
@@ -22,6 +28,7 @@ from ai_pet.core.event_bus import (
     PomodoroPayload,
     ShowReplyPayload,
     StatsUpdatedPayload,
+    ToggleAccessoryPayload,
 )
 from ai_pet.storage.repositories import (
     ActivityLogRepository,
@@ -39,6 +46,113 @@ _DECAY_ENERGY_FLOOR = 20
 _DECAY_MOOD_FLOOR = 30
 _SETTING_LAST_PET_AT = "nurturing.last_pet_at"
 _SETTING_LAST_FEED_AT = "nurturing.last_feed_at"
+_SETTING_DAILY_QUEST_CLAIMED = "nurturing.daily_quest_claimed_date"
+_DAILY_QUEST_REWARD_XP = 30
+_DAILY_QUEST_REWARD_AFFINITY = 5
+
+
+@dataclass(frozen=True, slots=True)
+class AccessorySpec:
+    """Static definition of an unlockable Marshmallow wearable accessory."""
+
+    id: str
+    slot: str
+    name_zh: str
+    name_en: str
+    unlock_hint_zh: str
+    unlock_hint_en: str
+
+
+ACCESSORY_CATALOG: tuple[AccessorySpec, ...] = (
+    AccessorySpec(
+        id="glasses",
+        slot="eyes",
+        name_zh="👓 圓框眼鏡",
+        name_en="👓 Round Glasses",
+        unlock_hint_zh="Lv.2 或 學者 ≥ 3 解鎖",
+        unlock_hint_en="Unlock at Lv.2 or Scholar ≥ 3",
+    ),
+    AccessorySpec(
+        id="headphones",
+        slot="ears",
+        name_zh="🎧 奶油耳機",
+        name_en="🎧 Cream Headphones",
+        unlock_hint_zh="Lv.3 或 極客 ≥ 3 解鎖",
+        unlock_hint_en="Unlock at Lv.3 or Coder ≥ 3",
+    ),
+    AccessorySpec(
+        id="clover",
+        slot="head",
+        name_zh="🍀 四葉草髮夾",
+        name_en="🍀 Clover Clip",
+        unlock_hint_zh="連續陪伴 ≥ 3 天或親密度 ≥ 15 解鎖",
+        unlock_hint_en="Unlock at 3d Streak or Affinity ≥ 15",
+    ),
+    AccessorySpec(
+        id="scarf",
+        slot="neck",
+        name_zh="🧣 溫暖小圍巾",
+        name_en="🧣 Cozy Scarf",
+        unlock_hint_zh="Lv.4 或 效率控 ≥ 3 解鎖",
+        unlock_hint_en="Unlock at Lv.4 or Organizer ≥ 3",
+    ),
+    AccessorySpec(
+        id="crown",
+        slot="head",
+        name_zh="👑 迷你皇冠",
+        name_en="👑 Mini Crown",
+        unlock_hint_zh="Lv.5 或 親密度 ≥ 50 解鎖",
+        unlock_hint_en="Unlock at Lv.5 or Affinity ≥ 50",
+    ),
+)
+
+_ACCESSORY_BY_ID: dict[str, AccessorySpec] = {spec.id: spec for spec in ACCESSORY_CATALOG}
+
+
+def is_accessory_unlocked(
+    accessory_id: str,
+    profile: PetProfile,
+    *,
+    streak_days: int = 0,
+) -> bool:
+    """Check whether `accessory_id` has met its progression unlock condition."""
+    level = max(1, int(profile.level))
+    if accessory_id == "glasses":
+        return level >= 2 or profile.trait_scholar >= 3
+    if accessory_id == "headphones":
+        return level >= 3 or profile.trait_coder >= 3
+    if accessory_id == "clover":
+        return streak_days >= 3 or profile.affinity >= 15
+    if accessory_id == "scarf":
+        return level >= 4 or profile.trait_organizer >= 3
+    if accessory_id == "crown":
+        return level >= 5 or profile.affinity >= 50
+    return False
+
+
+def parse_accessories_json(raw: str | None) -> list[str]:
+    """Safely parse persisted `active_accessories_json` keeping valid, slot-unique IDs."""
+    if not raw:
+        return []
+    try:
+        parsed = json.loads(raw)
+    except (TypeError, ValueError):
+        return []
+    if not isinstance(parsed, list):
+        return []
+
+    seen_ids: set[str] = set()
+    used_slots: set[str] = set()
+    result: list[str] = []
+    for entry in parsed:
+        acc_id = str(entry).strip().lower()
+        spec = _ACCESSORY_BY_ID.get(acc_id)
+        if spec is None or acc_id in seen_ids or spec.slot in used_slots:
+            continue
+        seen_ids.add(acc_id)
+        used_slots.add(spec.slot)
+        result.append(acc_id)
+    return result
 
 _SNACK_LABELS: dict[str, str] = {
     "cookie": "香酥小餅乾",
@@ -60,7 +174,7 @@ _SNACK_LABELS_EN: dict[str, str] = {
 
 def xp_for_next_level(level: int) -> int:
     """XP threshold required to advance from `level` to `level + 1` (SDD §4.2)."""
-    return math.floor(100 * (max(1, level) ** 1.3))
+    return int(math.floor(100.0 * (float(max(1, level)) ** 1.3)))
 
 
 def compute_milestones(profile: PetProfile) -> tuple[str, str, tuple[str, ...]]:
@@ -150,6 +264,11 @@ class NurturingEngine:
             self._profile_repo.save(self._profile)
         self._last_pet_at: datetime | None = self._load_saved_timestamp(_SETTING_LAST_PET_AT)
         self._last_feed_at: datetime | None = self._load_saved_timestamp(_SETTING_LAST_FEED_AT)
+        self._claimed_quest_dates: set[str] = set()
+        if self._settings_repo is not None:
+            saved_claim = self._settings_repo.get(_SETTING_DAILY_QUEST_CLAIMED)
+            if saved_claim:
+                self._claimed_quest_dates.add(saved_claim.strip())
         self._language: str = "zh_TW"
 
     def set_language(self, language: str) -> str:
@@ -291,6 +410,8 @@ class NurturingEngine:
             energy_delta=energy_delta,
         )
         await self.emit_daily_summary()
+        await self.emit_daily_quests()
+        await self.emit_accessories()
 
     def apply_offline_decay(self, now: datetime | None = None) -> PetProfile:
         """Apply elapsed 30-minute decay ticks since `last_tick_at` with floor protection.
@@ -650,6 +771,220 @@ class NurturingEngine:
         await self._event_bus.publish(EventName.DAILY_SUMMARY_UPDATED, payload)
         return payload
 
+    # ------------------------------------------------------------------
+    # N1: Accessory Wardrobe (`active_accessories_json`)
+    # ------------------------------------------------------------------
+
+    def get_active_accessories(self) -> tuple[str, ...]:
+        """Return currently equipped valid accessory IDs from `pet_profile`."""
+        return tuple(parse_accessories_json(self._profile.active_accessories_json))
+
+    def compute_accessories(self, today: date | None = None) -> AccessoriesUpdatedPayload:
+        """Build full wardrobe snapshot with live unlock & equip status."""
+        summary = self._activity_repo.get_daily_summary(today=today)
+        equipped_list = parse_accessories_json(self._profile.active_accessories_json)
+        equipped_set = set(equipped_list)
+
+        views: list[AccessoryItemView] = []
+        valid_active: list[str] = []
+        for spec in ACCESSORY_CATALOG:
+            unlocked = is_accessory_unlocked(
+                spec.id,
+                self._profile,
+                streak_days=summary.streak_days,
+            )
+            equipped = spec.id in equipped_set
+            if equipped:
+                valid_active.append(spec.id)
+            views.append(
+                AccessoryItemView(
+                    id=spec.id,
+                    slot=spec.slot,
+                    name_zh=spec.name_zh,
+                    name_en=spec.name_en,
+                    unlock_hint_zh=spec.unlock_hint_zh,
+                    unlock_hint_en=spec.unlock_hint_en,
+                    unlocked=unlocked,
+                    equipped=equipped,
+                )
+            )
+        return AccessoriesUpdatedPayload(
+            items=tuple(views),
+            active_ids=tuple(valid_active),
+        )
+
+    async def emit_accessories(self, today: date | None = None) -> AccessoriesUpdatedPayload:
+        """Publish the current wardrobe catalog and active accessories on EventBus."""
+        payload = self.compute_accessories(today=today)
+        await self._event_bus.publish(EventName.ACCESSORIES_UPDATED, payload)
+        return payload
+
+    async def toggle_accessory(
+        self,
+        accessory_id: str,
+        *,
+        today: date | None = None,
+    ) -> tuple[bool, AccessoriesUpdatedPayload]:
+        """Equip or unequip an unlocked accessory, replacing any item in the same slot."""
+        key = str(accessory_id).strip().lower()
+        spec = _ACCESSORY_BY_ID.get(key)
+        if spec is None:
+            return False, self.compute_accessories(today=today)
+
+        current = parse_accessories_json(self._profile.active_accessories_json)
+        if key in current:
+            updated = [item for item in current if item != key]
+            self._profile.active_accessories_json = json.dumps(updated)
+            self._profile_repo.save(self._profile)
+            payload = await self.emit_accessories(today=today)
+            return True, payload
+
+        summary = self._activity_repo.get_daily_summary(today=today)
+        if not is_accessory_unlocked(key, self._profile, streak_days=summary.streak_days):
+            payload = await self.emit_accessories(today=today)
+            return False, payload
+
+        # Replace any previously equipped accessory occupying the same visual slot
+        updated = [
+            item
+            for item in current
+            if _ACCESSORY_BY_ID[item].slot != spec.slot
+        ]
+        updated.append(key)
+        self._profile.active_accessories_json = json.dumps(updated)
+        self._profile_repo.save(self._profile)
+        payload = await self.emit_accessories(today=today)
+        return True, payload
+
+    # ------------------------------------------------------------------
+    # N2: Daily Companion Quests + Completion Bonus
+    # ------------------------------------------------------------------
+
+    def _is_daily_quest_claimed(self, date_str: str) -> bool:
+        if date_str in self._claimed_quest_dates:
+            return True
+        if self._settings_repo is not None:
+            saved = self._settings_repo.get(_SETTING_DAILY_QUEST_CLAIMED)
+            if saved and saved.strip() == date_str:
+                self._claimed_quest_dates.add(date_str)
+                return True
+        return False
+
+    def compute_daily_quests(self, today: date | None = None) -> DailyQuestsPayload:
+        """Compute today's 3 zero-stress daily companion quests from `activity_logs`."""
+        ref_today = today if today is not None else _now().date()
+        date_str = ref_today.isoformat()
+        counts = self._activity_repo.get_today_event_counts(today=ref_today)
+
+        care_count = counts.get("pet", 0) + counts.get("feed", 0)
+        focus_count = counts.get("pomodoro", 0) + counts.get("todo_done", 0)
+        chat_count = counts.get("ai_chat", 0) + counts.get("tool_use", 0)
+
+        items = (
+            DailyQuestItemView(
+                quest_id="care",
+                title_zh="摸摸頭或餵棉花糖吃點心 1 次",
+                title_en="Pet or feed Marshmallow once",
+                progress=min(1, care_count),
+                target=1,
+                completed=care_count >= 1,
+            ),
+            DailyQuestItemView(
+                quest_id="focus",
+                title_zh="完成 1 顆番茄鐘或 1 項待辦事項",
+                title_en="Complete 1 Pomodoro or 1 Todo",
+                progress=min(1, focus_count),
+                target=1,
+                completed=focus_count >= 1,
+            ),
+            DailyQuestItemView(
+                quest_id="chat",
+                title_zh="與棉花糖聊天或提問 1 次",
+                title_en="Chat or ask Marshmallow once",
+                progress=min(1, chat_count),
+                target=1,
+                completed=chat_count >= 1,
+            ),
+        )
+        all_done = all(item.completed for item in items)
+        claimed = self._is_daily_quest_claimed(date_str)
+        return DailyQuestsPayload(
+            date_str=date_str,
+            items=items,
+            all_completed=all_done,
+            reward_claimed=claimed,
+            reward_xp=_DAILY_QUEST_REWARD_XP,
+        )
+
+    async def emit_daily_quests(self, today: date | None = None) -> DailyQuestsPayload:
+        """Publish today's daily quests progress snapshot on EventBus."""
+        payload = self.compute_daily_quests(today=today)
+        await self._event_bus.publish(EventName.DAILY_QUESTS_UPDATED, payload)
+        return payload
+
+    async def record_todo_completed(self, title: str = "") -> None:
+        """Record a completed todo for today's Daily Quests and streak activity."""
+        self._activity_repo.add(
+            event_type="todo_done",
+            detail=title.strip()[:120],
+            xp_delta=0,
+            mood_delta=0,
+            energy_delta=0,
+        )
+        await self.emit_daily_summary()
+        await self.emit_daily_quests()
+        await self.emit_accessories()
+
+    async def claim_daily_quest_reward(
+        self,
+        today: date | None = None,
+    ) -> tuple[bool, DailyQuestsPayload]:
+        """Claim the daily bonus (+30 XP, mood refill to 100, +5 affinity) once per day."""
+        snapshot = self.compute_daily_quests(today=today)
+        if not snapshot.all_completed or snapshot.reward_claimed:
+            await self._event_bus.publish(EventName.DAILY_QUESTS_UPDATED, snapshot)
+            return False, snapshot
+
+        self._claimed_quest_dates.add(snapshot.date_str)
+        if self._settings_repo is not None:
+            try:
+                self._settings_repo.set(_SETTING_DAILY_QUEST_CLAIMED, snapshot.date_str)
+            except Exception:
+                logger.debug("Failed persisting daily quest claim date", exc_info=True)
+
+        mood_needed = max(0, 100 - self._profile.mood)
+        leveled_up, xp_delta, mood_delta, energy_delta = self._apply_deltas_and_persist(
+            event_type="daily_quest_reward",
+            detail=snapshot.date_str,
+            energy_delta=0,
+            mood_delta=mood_needed,
+            xp_delta=_DAILY_QUEST_REWARD_XP,
+            affinity_delta=_DAILY_QUEST_REWARD_AFFINITY,
+        )
+        await self._publish_progression_events(
+            leveled_up=leveled_up,
+            xp_delta=xp_delta,
+            mood_delta=mood_delta,
+            energy_delta=energy_delta,
+        )
+        updated_quests = await self.emit_daily_quests(today=today)
+
+        reward_reply = (
+            f"Woohoo! All 3 daily companion quests done—{self._profile.name} gained +{xp_delta} XP and full mood!"
+            if self._language == "en"
+            else f"太棒啦！今日 3 項陪伴任務全部達標，{self._profile.name}獲得 +{xp_delta} XP、心情滿滿滿！"
+        )
+        await self._event_bus.publish(
+            EventName.SHOW_REPLY,
+            ShowReplyPayload(
+                reply=reward_reply,
+                emotion="excited",
+                action="cheer",
+                xp_delta=xp_delta,
+            ),
+        )
+        return True, updated_quests
+
     def register_handlers(self) -> list[Callable[[], None]]:
         """Subscribe nurturing handlers on EventBus and return unsubscribe callbacks."""
 
@@ -692,6 +1027,22 @@ class NurturingEngine:
         async def _on_open_status_panel(_payload: Any) -> None:
             await self.emit_stats()
             await self.emit_daily_summary()
+            await self.emit_daily_quests()
+            await self.emit_accessories()
+
+        async def _on_toggle_accessory(payload: Any) -> None:
+            if isinstance(payload, ToggleAccessoryPayload):
+                acc_id = payload.accessory_id
+            elif isinstance(payload, str):
+                acc_id = payload
+            elif hasattr(payload, "accessory_id"):
+                acc_id = str(getattr(payload, "accessory_id", ""))
+            else:
+                return
+            await self.toggle_accessory(acc_id)
+
+        async def _on_claim_daily_quest_reward(_payload: Any) -> None:
+            await self.claim_daily_quest_reward()
 
         def _on_language_changed(payload: Any) -> None:
             if isinstance(payload, LanguageChangedPayload):
@@ -706,12 +1057,20 @@ class NurturingEngine:
             self._event_bus.subscribe(EventName.FEED_PET, _on_feed_pet),
             self._event_bus.subscribe(EventName.POMODORO_COMPLETED, _on_pomodoro_completed),
             self._event_bus.subscribe(EventName.OPEN_STATUS_PANEL, _on_open_status_panel),
+            self._event_bus.subscribe(EventName.TOGGLE_ACCESSORY, _on_toggle_accessory),
+            self._event_bus.subscribe(
+                EventName.CLAIM_DAILY_QUEST_REWARD, _on_claim_daily_quest_reward
+            ),
             self._event_bus.subscribe(EventName.LANGUAGE_CHANGED, _on_language_changed),
         ]
 
 
 __all__ = [
+    "ACCESSORY_CATALOG",
+    "AccessorySpec",
     "NurturingEngine",
     "compute_milestones",
+    "is_accessory_unlocked",
+    "parse_accessories_json",
     "xp_for_next_level",
 ]

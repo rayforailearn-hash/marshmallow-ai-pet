@@ -9,11 +9,10 @@ Pure PySide6 vector widget:
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 import math
 import time
-from typing import Any
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, Qt, QTimer
 from PySide6.QtGui import (
@@ -31,7 +30,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QWidget
 
-from ai_pet.config import ALL_RADIAL_MENU_ACTIONS, AppConfig, DEFAULT_RADIAL_MENU_ACTIONS
+from ai_pet.config import ALL_RADIAL_MENU_ACTIONS, DEFAULT_RADIAL_MENU_ACTIONS, AppConfig
 from ai_pet.core.event_bus import (
     CreateTodoPayload,
     EventBus,

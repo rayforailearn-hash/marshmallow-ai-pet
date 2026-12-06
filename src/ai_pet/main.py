@@ -520,6 +520,10 @@ def create_app_components(
     todo_bubble.set_language(initial_language)
     tray.set_language(initial_language)
     window.set_language(initial_language)
+    initial_accessories = nurturing.compute_accessories()
+    window.set_active_accessories(initial_accessories.active_ids)
+    status_panel.refresh_accessories(initial_accessories)
+    status_panel.refresh_daily_quests(nurturing.compute_daily_quests())
 
     window.position_changed.connect(chat_bubble.reposition_near)
     window.position_changed.connect(todo_bubble.reposition_near)
@@ -825,6 +829,8 @@ async def _run_app_lifecycle(
     components.hotkey_manager.register_all()
     await components.nurturing.emit_stats()
     await components.nurturing.emit_daily_summary()
+    await components.nurturing.emit_accessories()
+    await components.nurturing.emit_daily_quests()
     await components.scheduler.emit_todos()
     await components.memory.emit_memories(components.event_bus)
     await components.event_bus.publish(

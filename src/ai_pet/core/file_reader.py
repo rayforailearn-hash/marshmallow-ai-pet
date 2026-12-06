@@ -113,7 +113,7 @@ def _extract_pdf_text_fallback(raw: bytes) -> str:
 
 def _read_pdf_text(path: Path, raw: bytes) -> str:
     try:
-        import pypdf  # type: ignore[import-not-found]
+        import pypdf
 
         reader = pypdf.PdfReader(str(path))
         pages_text: list[str] = []

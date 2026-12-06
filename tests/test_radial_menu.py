@@ -12,8 +12,8 @@ import pytest
 
 from ai_pet.config import (
     ALL_RADIAL_MENU_ACTIONS,
-    AppConfig,
     DEFAULT_RADIAL_MENU_ACTIONS,
+    AppConfig,
     PetSettings,
     load_config,
 )
@@ -21,15 +21,13 @@ from ai_pet.core.event_bus import (
     CreateTodoPayload,
     EventBus,
     EventName,
-    FeedPetPayload,
     SkinChangedPayload,
-    TogglePayload,
     UserMessagePayload,
 )
 from ai_pet.main import create_app_components, shutdown_components
 from ai_pet.ui.chat_bubble import ChatBubble
 from ai_pet.ui.pet_window import PetWindow
-from ai_pet.ui.radial_menu import RadialMenu, SUBMENU_GROUPS
+from ai_pet.ui.radial_menu import SUBMENU_GROUPS, RadialMenu
 from ai_pet.ui.sprite_renderer import SpriteRenderer
 from ai_pet.ui.style_helpers import build_input_controls_qss
 

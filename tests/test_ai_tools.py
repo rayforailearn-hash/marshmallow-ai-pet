@@ -54,7 +54,6 @@ from ai_pet.tools.note_tool import AppendNoteTool
 from ai_pet.tools.system_tool import GetSystemStatsTool
 from ai_pet.tools.todo_timer_tool import ManageTodosTool, SetTimerTool
 
-
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------

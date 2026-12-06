@@ -6,7 +6,6 @@ import asyncio
 from datetime import date, datetime, timedelta
 import json
 from pathlib import Path
-from typing import Any
 
 from PIL import Image
 from pydantic_ai.messages import BinaryContent, ModelMessage, ModelResponse, TextPart
@@ -20,14 +19,12 @@ from ai_pet.ai.memory import MemoryManager
 from ai_pet.ai.orchestrator import AgentOrchestrator
 from ai_pet.config import AppConfig
 from ai_pet.core.event_bus import (
-    DailySummaryPayload,
     EventBus,
     EventName,
     FileDroppedPayload,
     ScreenshotCapturedPayload,
     ShowReplyPayload,
     SkinChangedPayload,
-    StatsUpdatedPayload,
 )
 from ai_pet.core.file_reader import FileReadError, read_dropped_file
 from ai_pet.core.nurturing import NurturingEngine, compute_milestones
@@ -39,7 +36,6 @@ from ai_pet.storage.repositories import (
     MemoryRepository,
     PetProfile,
     PetProfileRepository,
-    SettingsRepository,
 )
 from ai_pet.tools.base import ToolRegistry
 from ai_pet.ui.chat_bubble import ChatBubble
@@ -48,7 +44,6 @@ from ai_pet.ui.pet_window import PetWindow
 from ai_pet.ui.screenshot_overlay import ScreenshotOverlay
 from ai_pet.ui.sprite_renderer import SpriteRenderer
 from ai_pet.ui.status_panel import StatusPanel
-
 
 # ---------------------------------------------------------------------------
 # 1. #7 Style D 3D Flocked Sprite Pack & Live Skin Switching

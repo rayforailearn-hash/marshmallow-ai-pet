@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-06
+
+### Added
+- **Dual-Skin Vector Accessory Wardrobe (`N1`)**: Activated SQLite `pet_profile.active_accessories_json` with 5 unlockable crisp `QPainter` vector accessories (`src/ai_pet/ui/accessory_overlay.py`) — Round Glasses (`👓`), Cream Headphones (`🎧`), Clover Clip (`🍀`), Cozy Scarf (`🧣`), and Mini Crown (`👑`) — aligned for both **Storybook** and **3D Flocked** skins, synchronized with horizontal flipping, sleeping posture, micro-animations, and window alpha hit-masks, with slot-exclusivity (`head` slot swaps `clover` ↔ `crown`) and SQLite persistence across restarts.
+- **Daily Companion Quests & Completion Bonus (`N2`)**: Added 3 zero-stress daily quests tracked live from `activity_logs` (pet/feed once, complete 1 Pomodoro or todo, chat/ask once) plus a once-per-day completion reward (`+30 XP`, full mood refill to `100`, `+5 affinity`, and celebratory cheer animation/particles) persisted by date in `app_settings`.
+- **4th Status Panel Tab (`Wardrobe & Quests`)**: Added a dedicated bilingual (`zh_TW` / `en`) **Wardrobe & Quests** tab in `StatusPanel` with 2-column accessory equip/unlock pills, live daily quest progress badges, and the Daily Bonus claim CTA button.
+- **Automated Engineering Quality Gates (`Q1`, `Q2`, `Q3`)**: Configured `ruff` (`E`, `F`, `W`, `B`, `I`, `UP`), `mypy` static type checking on `config.py`, `core/`, and `storage/`, and `pytest-cov` (`--cov-fail-under=75`, currently ~79.4% across **123 passing tests**) in `pyproject.toml` and `.github/workflows/ci.yml`.
+
 ## [0.3.2] - 2026-12-06
 
 ### Added

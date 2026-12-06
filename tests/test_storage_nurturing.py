@@ -149,7 +149,7 @@ def test_all_five_repositories_crud_and_close_reopen_persistence(tmp_path: Path)
         assert profile.mood == 0
 
         # 2. ConversationRepository: add, list_recent oldest-to-newest
-        c1 = conv_repo.add("user", "早安柴柴")
+        conv_repo.add("user", "早安柴柴")
         c2 = conv_repo.add("assistant", "汪！早安主人！", emotion="happy", tool_calls_json='["get_system_stats"]')
         c3 = conv_repo.add("user", "幫我看電腦狀態")
         assert [c.id for c in conv_repo.list_recent(limit=2)] == [c2.id, c3.id]
@@ -189,7 +189,7 @@ def test_all_five_repositories_crud_and_close_reopen_persistence(tmp_path: Path)
 
         t_todo = todo_repo.create("寫 Phase 2 測試", kind="todo", due_at=now - timedelta(minutes=1))
         t_due_rem = todo_repo.create("喝水提醒", kind="reminder", due_at=now - timedelta(minutes=5))
-        t_future_rem = todo_repo.create("開會提醒", kind="reminder", due_at=now + timedelta(minutes=30))
+        todo_repo.create("開會提醒", kind="reminder", due_at=now + timedelta(minutes=30))
         t_due_pomo = todo_repo.create("專注寫碼", kind="pomodoro", due_at=now)
         t_to_delete = todo_repo.create("暫時項目", kind="todo")
 
