@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/media/marshmallow_preview.gif" alt="Marshmallow Desktop AI Pet — Dual Skins, Layered Wardrobe & Animations Preview" width="640" />
+</p>
+
 # Marshmallow Desktop AI Pet (`marshmallow-ai-pet`)
 
 **English** | [繁體中文](README.zh-TW.md)
@@ -8,10 +12,6 @@
 [![Platform: Windows](https://img.shields.io/badge/Platform-Windows%2010%2F11-0078D6.svg)](#requirements--quick-start)
 
 A Windows desktop AI companion that blends a **practical local desktop assistant** with a **cozy nurturing pet game**.
-
-<p align="center">
-  <img src="assets/concepts/pomeranian_style_b_primary.jpg" alt="Marshmallow the Pomeranian Desktop AI Pet Preview" width="320" />
-</p>
 
 Meet **Marshmallow (棉花糖)**—a fluffy white storybook-style Pomeranian wearing a pastel sky-blue bow. She peacefully roams, naps, and keeps you company on your desktop; whenever you need a hand, she translates or summarizes your clipboard, records and previews Markdown quick notes, manages todos and Pomodoro focus sessions, checks system resources, launches whitelisted apps or URLs, and levels up with unique personality traits as you work together.
 
@@ -70,7 +70,7 @@ Meet **Marshmallow (棉花糖)**—a fluffy white storybook-style Pomeranian wea
   - **Status & Todos**: Level, XP bar, Energy / Mood / Affinity, personality traits (`Coder` / `Scholar` / `Organizer`), live `MM:SS` Pomodoro countdown banner, `15 / 25 / 45` min presets + custom duration spinbox, and todo checklist with collapsible `🔔` reminder scheduling & delete support.
   - **Quick Notes**: Async read-only viewer for `data/quick_notes.md` with one-click refresh.
   - **Long-Term Memories**: Search, add, edit category/importance, and delete stored personal preferences.
-  - **Wardrobe & Quests**: Toggle 5 unlockable dual-skin vector accessories (`👓` Round Glasses, `🎧` Cream Headphones, `🍀` Clover Clip, `🧣` Cozy Scarf, `👑` Mini Crown) persisted in SQLite, and track 3 zero-stress Daily Companion Quests with a once-per-day `+30 XP` & full-mood completion bonus.
+  - **Wardrobe & Quests**: Toggle 5 unlockable skin-matched layered accessories (`✨` Stardust Halo, `☁️` Fluffy Cloud Cushion, `🍀` Clover Clip, `👑` Mini Crown, `🎵` Floating Music Notes) persisted in SQLite, and track 3 zero-stress Daily Companion Quests with a once-per-day `+30 XP` & full-mood completion bonus.
 - **Graphical Settings Window (`SettingsDialog`)**: Accessible from the system tray—update pet name/quiet hours, switch AI providers/models, manage the app whitelist, customize hotkeys, and adjust audio without hand-editing YAML. Only displays a read-only environment-variable detection badge for API keys (never echoes or writes secret values).
 - **Windows Fullscreen Auto-DND & Global Hotkeys**:
   - Automatically detects fullscreen games, videos, or presentations via Win32 APIs (`SHQueryUserNotificationState` + foreground monitor bounds) to enter DND and optionally hide the pet window, restoring cleanly on exit without overriding manual DND.
